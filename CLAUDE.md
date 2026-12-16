@@ -1,5 +1,7 @@
 # CLAUDE.md
 
+> **Où reprendre** (versions, chantier en cours, suites ; fait foi sur toute note locale) : `../Documentation/_docs/SSH-Manager/resume-notes.md`, à lire en début de session et à mettre à jour à chaque étape.
+
 ## Règles fondamentales
 
 - **Cause racine, jamais de rustine** : un correctif traite la cause, à la source, quel que soit le poids du changement. La stabilité, la propreté et la pérennité du code passent toujours en premier.
