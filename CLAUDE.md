@@ -1,5 +1,12 @@
 # CLAUDE.md
 
+## Règles fondamentales
+
+- **Cause racine, jamais de rustine** : un correctif traite la cause, à la source, quel que soit le poids du changement. La stabilité, la propreté et la pérennité du code passent toujours en premier.
+- **Historique avant correction** : avant de corriger un comportement qui semble faux, vérifier dans l'historique (commits, changelog, doc) s'il s'agit d'un choix. Un choix ne se change qu'après discussion.
+- **Un point à la fois** : chaque correctif est traité, vérifié et commité séparément, sans mélanger plusieurs sujets dans un même lot.
+- **Plugins clients** : SSH Manager sert aussi d'API à d'autres plugins (Monitoring en premier). Toute modification d'une méthode publique (`executeCmds`, `checkSSHConnection`, `closeConnection`…) préserve leur fonctionnement.
+
 ## Workflow Git
 
 - **Commits** : faits exclusivement par l'utilisateur via GitHub Desktop. Ne jamais commiter, pousser ni ouvrir de PR soi-même. En fin de tâche, lister les fichiers modifiés. Quand c'est utile pour garder des commits propres et séparés (par exemple avant d'enchaîner sur une autre tâche), signaler que c'est le bon moment pour committer, en précisant le périmètre du commit.
