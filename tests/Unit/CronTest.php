@@ -40,12 +40,12 @@ final class CronTest extends SshManagerTestCase {
     }
 
     public function testConfigurationErrorInCronEqLogicIsLoggedOnce(): void {
-        $host = HostFactory::host([\sshmanager::CONFIG_HOST => '127.0.0.1', \sshmanager::CONFIG_TIMEOUT => 'long']);
+        $host = HostFactory::host([\sshmanager::CONFIG_HOST => '127.0.0.1', \sshmanager::CONFIG_COMMAND_TIMEOUT => 'long']);
         $this->infoCmd($host);
 
         \sshmanager::cronEqLogic(['SSHManager_Id' => $host->getId()]);
 
-        $this->assertSame(['[hôte de test] Invalid timeout: expected an integer number of seconds, at least 1'], $this->logMessages('sshmanager', 'warning'));
+        $this->assertSame(['[hôte de test] Invalid command timeout: expected an integer number of seconds, at least 1'], $this->logMessages('sshmanager', 'warning'));
         $this->assertSame([], $this->logMessages('sshmanager', 'error'));
     }
 

@@ -142,7 +142,7 @@
                         const portInput = modal.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_PORT + '"]');
                         if (portInput) portInput.value = hostData.configuration?.port || '';
 
-                        const timeoutInput = modal.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_TIMEOUT + '"]');
+                        const timeoutInput = modal.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_COMMAND_TIMEOUT + '"]');
                         if (timeoutInput) timeoutInput.value = hostData.configuration?.timeout || '';
 
                         const userInput = modal.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_USERNAME + '"]');
@@ -194,7 +194,7 @@
                             const new_auth_method = response.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_AUTH_METHOD + '"]').value;
                             const new_host = response.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_HOST + '"]').value;
                             const new_port = response.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_PORT + '"]').value;
-                            const new_timeout = response.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_TIMEOUT + '"]').value;
+                            const new_timeout = response.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_COMMAND_TIMEOUT + '"]').value;
                             const new_user = response.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_USERNAME + '"]').value;
                             const new_password = response.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_PASSWORD + '"]').value;
                             const new_key = response.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_SSH_KEY + '"]').value;

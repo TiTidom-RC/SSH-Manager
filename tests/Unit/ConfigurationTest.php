@@ -53,9 +53,9 @@ final class ConfigurationTest extends SshManagerTestCase {
 
     #[DataProvider('invalidTimeouts')]
     public function testInvalidTimeoutIsRejected(string $timeout): void {
-        $host = HostFactory::host([\sshmanager::CONFIG_HOST => '127.0.0.1', \sshmanager::CONFIG_TIMEOUT => $timeout]);
+        $host = HostFactory::host([\sshmanager::CONFIG_HOST => '127.0.0.1', \sshmanager::CONFIG_COMMAND_TIMEOUT => $timeout]);
 
-        $this->assertConfigurationFailure($host, 'Invalid timeout: expected an integer number of seconds, at least 1');
+        $this->assertConfigurationFailure($host, 'Invalid command timeout: expected an integer number of seconds, at least 1');
     }
 
     public function testMissingUsernameIsRejected(): void {
@@ -127,7 +127,7 @@ final class ConfigurationTest extends SshManagerTestCase {
         $host = HostFactory::host([\sshmanager::CONFIG_HOST => '127.0.0.1']);
 
         $this->expectException(\sshmanager_configurationException::class);
-        $this->expectExceptionMessage('Invalid command timeout: 0 (at least 1 second)');
+        $this->expectExceptionMessage('Invalid call timeout: 0 (at least 1 second)');
 
         \sshmanager::executeCmds($host->getId(), ['echo'], timeout: 0);
     }

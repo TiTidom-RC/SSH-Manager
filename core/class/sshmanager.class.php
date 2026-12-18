@@ -51,14 +51,17 @@ class sshmanager extends eqLogic {
     const CONFIG_AUTH_METHOD = 'auth-method';
     const CONFIG_HOST = 'host';
     const CONFIG_PORT = 'port';
-    const CONFIG_TIMEOUT = 'timeout';
+    /** Délai de chaque commande et de chaque échange d'un transfert SFTP, en secondes. */
+    const CONFIG_COMMAND_TIMEOUT = 'timeout';
 
     const AUTH_METHOD_PASSWORD = 'password';
     const AUTH_METHOD_SSH_KEY = 'ssh-key';
     const AUTH_METHOD_AGENT = 'agent';
     const DEFAULT_AUTH_METHOD = 'password';
 
-    const DEFAULT_TIMEOUT = 30;
+    const DEFAULT_COMMAND_TIMEOUT = 30;
+    /** Délai de connexion et d'authentification, en secondes (non réglable). */
+    const CONNECT_TIMEOUT = 10;
     const DEFAULT_PORT = 22;
 
     const CONST_TO_JS = [
@@ -69,7 +72,7 @@ class sshmanager extends eqLogic {
         'CONFIG_AUTH_METHOD' => self::CONFIG_AUTH_METHOD,
         'CONFIG_HOST' => self::CONFIG_HOST,
         'CONFIG_PORT' => self::CONFIG_PORT,
-        'CONFIG_TIMEOUT' => self::CONFIG_TIMEOUT,
+        'CONFIG_COMMAND_TIMEOUT' => self::CONFIG_COMMAND_TIMEOUT,
         'AUTH_METHOD_PASSWORD' => self::AUTH_METHOD_PASSWORD,
         'AUTH_METHOD_SSH_KEY' => self::AUTH_METHOD_SSH_KEY,
         'AUTH_METHOD_AGENT' => self::AUTH_METHOD_AGENT,
@@ -319,7 +322,7 @@ class sshmanager extends eqLogic {
     }
 
     /**
-     * Adresse, port et délai de l'hôte, vérifiés.
+     * Adresse, port et délai des commandes de l'hôte, vérifiés.
      *
      * @return array{string, int, int}
      * @throws sshmanager_configurationException
@@ -339,13 +342,13 @@ class sshmanager extends eqLogic {
             throw $this->failure(sshmanager_configurationException::class, 'warning', 'Invalid port: expected an integer from 1 to 65535');
         }
 
-        $timeout = $this->getConfiguration(self::CONFIG_TIMEOUT, self::DEFAULT_TIMEOUT);
+        $timeout = $this->getConfiguration(self::CONFIG_COMMAND_TIMEOUT, self::DEFAULT_COMMAND_TIMEOUT);
         if ($timeout === '' || $timeout === null) {
-            $timeout = self::DEFAULT_TIMEOUT;
+            $timeout = self::DEFAULT_COMMAND_TIMEOUT;
         }
         $timeout = filter_var($timeout, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         if ($timeout === false) {
-            throw $this->failure(sshmanager_configurationException::class, 'warning', 'Invalid timeout: expected an integer number of seconds, at least 1');
+            throw $this->failure(sshmanager_configurationException::class, 'warning', 'Invalid command timeout: expected an integer number of seconds, at least 1');
         }
 
         return [$host, $port, $timeout];
@@ -432,14 +435,14 @@ class sshmanager extends eqLogic {
      * @throws sshmanager_exception
      */
     private function openClient(bool $sftp): SSH2 {
-        [$host, $port, $timeout] = $this->getConnectionData();
+        [$host, $port, $commandTimeout] = $this->getConnectionData();
         [$username, $credential] = $this->getAuthenticationData();
         $protocol = $sftp ? 'SFTP' : 'SSH';
         log::add(__CLASS__, 'debug', $this->logPrefix() . "Opening {$protocol} connection to {$host}:{$port} (pid " . getmypid() . ')');
 
         $client = null;
         try {
-            $client = $sftp ? new SFTP($host, $port, $timeout) : new SSH2($host, $port, $timeout);
+            $client = $sftp ? new SFTP($host, $port, self::CONNECT_TIMEOUT) : new SSH2($host, $port, self::CONNECT_TIMEOUT);
             $authenticated = $client->login($username, $credential);
         } catch (\RuntimeException $e) {
             $exception = $this->failure(sshmanager_connectionException::class, 'error', sprintf('Connection to %s:%d failed (phpseclib: %s)', $host, $port, $e->getMessage()), client: $client, previous: $e);
@@ -452,6 +455,8 @@ class sshmanager extends eqLogic {
             throw $exception;
         }
         $client->enableQuietMode();
+        // Après l'authentification : délai de chaque commande, ou de chaque échange d'un transfert SFTP.
+        $client->setTimeout($commandTimeout);
         log::add(__CLASS__, 'debug', $this->logPrefix() . "{$protocol} connection opened and authenticated");
         return $client;
     }
@@ -500,7 +505,7 @@ class sshmanager extends eqLogic {
             return [];
         }
         if ($timeout !== null && $timeout < 1) {
-            throw $this->failure(sshmanager_configurationException::class, 'warning', sprintf('Invalid command timeout: %d (at least 1 second)', $timeout));
+            throw $this->failure(sshmanager_configurationException::class, 'warning', sprintf('Invalid call timeout: %d (at least 1 second)', $timeout));
         }
         if ($timeout === null) {
             [, , $timeout] = $this->getConnectionData();

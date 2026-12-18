@@ -20,7 +20,7 @@ final class TimeoutTest extends SshManagerTestCase {
         parent::setUp();
         $this->requireSshTarget();
         $this->host = HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_PASS'), SshTestEnv::get('SSH_TEST_PASSWORD_PASS'), [
-            \sshmanager::CONFIG_TIMEOUT => (string) self::TIMEOUT,
+            \sshmanager::CONFIG_COMMAND_TIMEOUT => (string) self::TIMEOUT,
         ]);
         \sshmanager::checkConnection($this->host->getId());
     }
