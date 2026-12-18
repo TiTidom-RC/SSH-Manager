@@ -14,6 +14,29 @@
 
 - **Commits** : faits exclusivement par l'utilisateur via GitHub Desktop. Ne jamais commiter, pousser ni ouvrir de PR soi-même. En fin de tâche, lister les fichiers modifiés. Quand c'est utile pour garder des commits propres et séparés (par exemple avant d'enchaîner sur une autre tâche), signaler que c'est le bon moment pour committer, en précisant le périmètre du commit.
 
+## Langue des messages
+
+Le plugin est international (six langues) : seule l'interface est traduite ; tout le reste est en anglais, court et technique, pour se retrouver tel quel dans le code.
+
+| Texte | Langue |
+| --- | --- |
+| **Interface** : pages et fenêtres (`{{…}}`), erreurs renvoyées aux pages (`core/ajax`), erreur d'une commande lancée depuis le dashboard ou un scénario (`sshmanagerCmd::execute()`), centre de messages (`message::add`) | traduit : texte source en français, `__('…', __FILE__)` ; un détail technique y est cité tel quel |
+| **Journal** (`log::add`), tous niveaux, `install.php` compris | anglais, jamais traduit |
+| **Messages des exceptions `sshmanager_…`** (destinées aux plugins clients) | anglais : c'est du diagnostic ; le plugin client affiche son propre texte traduit |
+| **Textes externes** : phpseclib, système, Core, sortie de la commande | jamais traduits ni reformulés, cités entre parenthèses avec leur origine : `(phpseclib: …)`, `(stderr: …)`, `(error: …)` |
+
+Une même erreur a donc deux textes, un par lecteur : dans l'interface, « La commande SSH a échoué : code de retour 1 (sortie d'erreur : …) », traduit ; dans le journal, `Command exited with code 1 (stderr: …)`.
+
+- **La traduction ne se fait qu'aux points d'entrée de l'interface** : `desktop/`, `core/ajax/` et `sshmanagerCmd::execute()` (avec son aide `failureMessage()`), plus les noms des commandes que le plugin crée pour l'utilisateur (« Rafraichir » dans `postSave()`). Un `__()` ailleurs est une erreur. La classe n'écrit que du diagnostic en anglais (journal, exceptions) ; un point d'entrée qui reçoit une exception l'affiche dans sa propre phrase traduite, avec le message anglais en détail : `sprintf(__('Fichier des modèles de commandes introuvable ou invalide (%s)', __FILE__), $e->getMessage())`. Chaque phrase traduite est écrite en clair dans un `__('…')` : l'outil de traduction ne relève que les textes littéraux.
+
+- **Une phrase entière par message**, les variables insérées par `sprintf` ; jamais de morceaux de phrase collés dans un texte traduit (sa clé de traduction doit rester une phrase entière).
+- **Repères jamais traduits** dans chaque ligne de journal : `[hôte][libellé]` (`logPrefix()`), étiquette entre crochets (`[VERSION]`, `[CLEANUP]`, `[RefreshAllInfo]`…).
+- **Une exception n'est journalisée qu'une fois**, là où elle est levée (`failure()`, qui journalise aussi la classe de l'exception d'origine en debug : `Original exception: …`) ; qui l'attrape ne la réécrit pas.
+- **Niveaux** : `error` pour une panne (connexion, authentification ; elle déclenche les alertes Jeedom), `warning` pour une demande à revoir (configuration incomplète, hôte introuvable, commande rejetée) ou un échec qui ne concerne qu'une commande (délai dépassé, connexion perdue, code de retour non nul), `info` pour un événement utile, `debug` pour le détail.
+- Les fichiers `core/i18n/*.json` sont générés par GitHub Actions (`translations.yml`) à partir des `{{…}}` et des `__()` : ne jamais les éditer.
+
+Règle commune à tous les plugins de l'auteur, notée avec son suivi dans `../Documentation/_docs/plugin-messages-i18n.md` : la modifier là aussi.
+
 ## Compatibilité PHP
 
 - PHP **8.2 minimum, sans repli 7.4** (Debian 12 est la cible minimum supportée depuis la version 2.0.0) ; le code doit aussi fonctionner en PHP 8.4 (Debian 13). Les syntaxes 8.0+ (`match`, `str_contains`/`str_starts_with`, named arguments, `enum`, `readonly`, union types) sont utilisables librement, sans commentaire `// TODO: PHP X.Y`. Ne pas utiliser de syntaxe > 8.2 (la CI teste 8.2).

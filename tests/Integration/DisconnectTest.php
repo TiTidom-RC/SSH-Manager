@@ -31,7 +31,7 @@ final class DisconnectTest extends SshManagerTestCase {
         $this->assertTrue($results['apres']->isSuccess());
         $this->assertSame('apres', $results['apres']->output);
         $this->assertSame(
-            ['[' . $this->host->getName() . '][coupure] Connexion perdue pendant la commande'],
+            ['[' . $this->host->getName() . '][coupure] Connection lost during command'],
             $this->logMessages('sshmanager', 'warning')
         );
         $this->assertSame([], $this->logMessages('sshmanager', 'error'));

@@ -27,7 +27,7 @@ final class ConfigurationTest extends SshManagerTestCase {
     public function testMissingAddressIsRejected(): void {
         $host = HostFactory::host([\sshmanager::CONFIG_USERNAME => 'personne']);
 
-        $this->assertConfigurationFailure($host, "Adresse IP ou nom d'hôte non configuré");
+        $this->assertConfigurationFailure($host, 'Host address not configured');
     }
 
     /**
@@ -41,7 +41,7 @@ final class ConfigurationTest extends SshManagerTestCase {
     public function testInvalidPortIsRejected(string $port): void {
         $host = HostFactory::host([\sshmanager::CONFIG_HOST => '127.0.0.1', \sshmanager::CONFIG_PORT => $port]);
 
-        $this->assertConfigurationFailure($host, 'Port invalide : nombre entier de 1 à 65535 attendu');
+        $this->assertConfigurationFailure($host, 'Invalid port: expected an integer from 1 to 65535');
     }
 
     /**
@@ -55,13 +55,13 @@ final class ConfigurationTest extends SshManagerTestCase {
     public function testInvalidTimeoutIsRejected(string $timeout): void {
         $host = HostFactory::host([\sshmanager::CONFIG_HOST => '127.0.0.1', \sshmanager::CONFIG_TIMEOUT => $timeout]);
 
-        $this->assertConfigurationFailure($host, 'Délai invalide : nombre entier de secondes, au moins 1, attendu');
+        $this->assertConfigurationFailure($host, 'Invalid timeout: expected an integer number of seconds, at least 1');
     }
 
     public function testMissingUsernameIsRejected(): void {
         $host = HostFactory::host([\sshmanager::CONFIG_HOST => '127.0.0.1']);
 
-        $this->assertConfigurationFailure($host, "Nom d'utilisateur non configuré");
+        $this->assertConfigurationFailure($host, 'Username not configured');
     }
 
     public function testMissingPasswordIsRejected(): void {
@@ -71,7 +71,7 @@ final class ConfigurationTest extends SshManagerTestCase {
             \sshmanager::CONFIG_AUTH_METHOD => \sshmanager::AUTH_METHOD_PASSWORD,
         ]);
 
-        $this->assertConfigurationFailure($host, 'Mot de passe non configuré');
+        $this->assertConfigurationFailure($host, 'Password not configured');
     }
 
     public function testMissingKeyIsRejected(): void {
@@ -81,7 +81,7 @@ final class ConfigurationTest extends SshManagerTestCase {
             \sshmanager::CONFIG_AUTH_METHOD => \sshmanager::AUTH_METHOD_SSH_KEY,
         ]);
 
-        $this->assertConfigurationFailure($host, 'Clé SSH non configurée');
+        $this->assertConfigurationFailure($host, 'SSH key not configured');
     }
 
     /**
@@ -99,7 +99,7 @@ final class ConfigurationTest extends SshManagerTestCase {
             \sshmanager::CONFIG_AUTH_METHOD => $method,
         ]);
 
-        $this->assertConfigurationFailure($host, "Méthode d'authentification non prise en charge : " . $method);
+        $this->assertConfigurationFailure($host, 'Unsupported authentication method: ' . $method);
     }
 
     public function testUnreadableKeyIsAnAuthenticationFailure(): void {
@@ -111,7 +111,7 @@ final class ConfigurationTest extends SshManagerTestCase {
         ]);
 
         $this->expectException(\sshmanager_authenticationException::class);
-        $this->expectExceptionMessage('Clé SSH illisible : format non pris en charge ou phrase de passe fausse');
+        $this->expectExceptionMessage('Unreadable SSH key: unsupported format or wrong passphrase');
 
         \sshmanager::checkConnection($host->getId());
     }
@@ -127,7 +127,7 @@ final class ConfigurationTest extends SshManagerTestCase {
         $host = HostFactory::host([\sshmanager::CONFIG_HOST => '127.0.0.1']);
 
         $this->expectException(\sshmanager_configurationException::class);
-        $this->expectExceptionMessage('Délai de commande invalide : 0 (au moins 1 seconde)');
+        $this->expectExceptionMessage('Invalid command timeout: 0 (at least 1 second)');
 
         \sshmanager::executeCmds($host->getId(), ['echo'], timeout: 0);
     }

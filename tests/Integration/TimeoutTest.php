@@ -48,7 +48,7 @@ final class TimeoutTest extends SshManagerTestCase {
         $this->assertGreaterThan(self::TIMEOUT, $elapsed);
         $this->assertLessThan(self::TIMEOUT + 2.0, $elapsed);
         $this->assertSame(
-            ['[' . $this->host->getName() . '][attente] Délai de ' . self::TIMEOUT . ' s dépassé : commande abandonnée'],
+            ['[' . $this->host->getName() . '][attente] Timeout of ' . self::TIMEOUT . ' s exceeded, command abandoned'],
             $this->logMessages('sshmanager', 'warning')
         );
     }

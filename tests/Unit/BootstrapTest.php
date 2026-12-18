@@ -20,10 +20,10 @@ final class BootstrapTest extends SshManagerTestCase {
             \sshmanager::executeCmds(999, ['true']);
             $this->fail('sshmanager_configurationException attendue');
         } catch (\sshmanager_configurationException $exception) {
-            $this->assertSame('Hôte SSH Manager introuvable (ID 999)', $exception->getMessage());
+            $this->assertSame('SSH Manager host not found (ID 999)', $exception->getMessage());
             $this->assertNull($exception->getHostId());
         }
-        $this->assertSame(['Hôte SSH Manager introuvable (ID 999)'], $this->logMessages('sshmanager', 'warning'));
+        $this->assertSame(['SSH Manager host not found (ID 999)'], $this->logMessages('sshmanager', 'warning'));
     }
 
     public function testEquipmentOfAnotherPluginIsRejected(): void {
@@ -44,7 +44,7 @@ final class BootstrapTest extends SshManagerTestCase {
         try {
             \sshmanager::checkConnection($host->getId());
         } finally {
-            $this->assertContains("[hôte de test] Adresse IP ou nom d'hôte non configuré", $this->logMessages('sshmanager', 'warning'));
+            $this->assertContains('[hôte de test] Host address not configured', $this->logMessages('sshmanager', 'warning'));
         }
     }
 }

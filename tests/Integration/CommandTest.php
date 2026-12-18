@@ -59,10 +59,9 @@ final class CommandTest extends SshManagerTestCase {
         $this->assertSame('ancienne', $cmd->getLastValue());
         $warnings = $this->logMessages('sshmanager', 'warning');
         $this->assertCount(1, $warnings);
-        $this->assertStringStartsWith('[' . $this->host->getName() . '][commande de test] Commande terminée avec le code de retour 1 (cat: /fichier/absent: ', $warnings[0]);
-        $this->assertStringEndsWith(') : valeur non mise à jour', $warnings[0]);
+        $this->assertStringStartsWith('[' . $this->host->getName() . '][commande de test] Command exited with code 1 (stderr: cat: /fichier/absent: ', $warnings[0]);
+        $this->assertStringEndsWith('), value not updated', $warnings[0]);
     }
-
     public function testExpectedNonZeroExitIsPublishedWithOrTrue(): void {
         $cmd = $this->command('info', 'numeric', 'grep -c motif /dev/null || true');
 
@@ -81,9 +80,9 @@ final class CommandTest extends SshManagerTestCase {
         $this->assertSame('un', $ok->getLastValue());
         $this->assertSame('trois', $other->getLastValue());
         $this->assertNotSame('code 2', $failing->getLastValue());
-        $this->assertCount(1, $this->logMessagesContaining('[deuxieme] Commande terminée avec le code de retour 2', 'sshmanager', 'warning'));
+        $this->assertCount(1, $this->logMessagesContaining('[deuxieme] Command exited with code 2', 'sshmanager', 'warning'));
         $this->assertCount(1, $this->logMessagesContaining('Opening SSH connection', 'sshmanager', 'debug'));
-        $this->assertContains('[' . $this->host->getName() . '] Connections closed', $this->logMessages('sshmanager', 'debug'));
+        $this->assertContains('[' . $this->host->getName() . '] SSH and SFTP connections closed', $this->logMessages('sshmanager', 'debug'));
     }
 
     public function testSliderValueIsSubstituted(): void {
@@ -93,15 +92,40 @@ final class CommandTest extends SshManagerTestCase {
         $this->assertSame('42', $this->runCommand($this->host, 'cat ' . escapeshellarg($this->marker))->output);
     }
 
-    public function testFailingActionThrows(): void {
+    public function testFailingActionShowsATranslatedErrorAndLogsOnceInEnglish(): void {
         $cmd = $this->command('action', 'other', 'sshm-exit 1');
 
-        $this->expectException(\Exception::class);
-        $this->expectExceptionMessage('Commande terminée avec le code de retour 1');
-
-        $cmd->execute([]);
+        try {
+            $cmd->execute([]);
+            $this->fail('Exception attendue');
+        } catch (\Exception $exception) {
+            $this->assertSame('La commande SSH a échoué : code de retour 1', $exception->getMessage());
+        }
+        $this->assertSame(['[' . $this->host->getName() . '][commande de test] Command exited with code 1'], $this->logMessages('sshmanager', 'warning'));
+        $this->assertSame([], $this->logMessages('sshmanager', 'error'));
     }
 
+    public function testRefreshCommandRefreshesItsTarget(): void {
+        $target = $this->command('info', 'string', 'echo cible', 'cible');
+        $refresh = $this->command('action', 'other', '', 'rafraichir cible');
+        $refresh->setConfiguration('cmdType', 'refresh');
+        $refresh->setConfiguration('cmdToRefresh', $target->getId());
+
+        $this->assertTrue($refresh->execute([]));
+        $this->assertSame('cible', $target->getLastValue());
+    }
+
+    public function testRefreshCommandWithoutTargetRunsNothing(): void {
+        $refresh = $this->command('action', 'other', 'touch ' . $this->marker, 'rafraichir sans cible');
+        $refresh->setConfiguration('cmdType', 'refresh');
+        $refresh->setConfiguration('cmdToRefresh', '999999');
+
+        \sshmanager::cronCmd(['cmd_id' => $refresh->getId()]);
+
+        $this->assertSame(['[' . $this->host->getName() . '][rafraichir sans cible] Refresh target command missing'], $this->logMessages('sshmanager', 'warning'));
+        $this->assertSame([], $this->logMessages('sshmanager', 'error'));
+        $this->assertFalse($this->runCommand($this->host, 'test -e ' . escapeshellarg($this->marker))->isSuccess());
+    }
     public function testMessageValueCanInjectShellCommands(): void {
         $cmd = $this->command('action', 'message', 'echo #message#');
 
@@ -113,7 +137,7 @@ final class CommandTest extends SshManagerTestCase {
         $cmd = $this->command('action', 'message', 'echo #message#');
 
         $this->expectException(\Exception::class);
-        $this->expectExceptionMessage('Le message et le sujet ne peuvent pas être vide');
+        $this->expectExceptionMessage('Le message et le sujet ne peuvent pas être vides');
 
         $cmd->execute(['title' => '', 'message' => '']);
     }

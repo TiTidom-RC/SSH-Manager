@@ -28,8 +28,8 @@ final class LogSecretsTest extends SshManagerTestCase {
 
         $this->runCommand($host, 'echo sortie-journal');
 
-        $this->assertContains('[' . $host->getName() . '][commande] Cmd :: echo sortie-journal', $this->logMessages('sshmanager', 'debug'));
-        $this->assertCount(1, $this->logMessagesContaining(') :: sortie-journal', 'sshmanager', 'debug'));
+        $this->assertContains('[' . $host->getName() . '][commande] Command: echo sortie-journal', $this->logMessages('sshmanager', 'debug'));
+        $this->assertCount(1, $this->logMessagesContaining('): sortie-journal', 'sshmanager', 'debug'));
         $this->assertNotInLogs(SshTestEnv::get('SSH_TEST_PASSWORD_PASS'));
     }
 

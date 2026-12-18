@@ -23,7 +23,7 @@ final class ConnectionTest extends SshManagerTestCase {
     public function testWrongPasswordIsAnAuthenticationFailure(): void {
         $host = HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_PASS'), 'mot-de-passe-faux');
         $target = SshTestEnv::get('SSH_TEST_USER_PASS') . '@' . SshTestEnv::get('SSH_TEST_HOST') . ':' . SshTestEnv::get('SSH_TEST_PORT');
-        $message = 'Authentification refusée pour ' . $target . " : vérifier l'identifiant, le mot de passe ou la clé SSH";
+        $message = 'Authentication failed for ' . $target . ': check username, password or SSH key';
 
         try {
             \sshmanager::checkConnection($host->getId());
@@ -43,12 +43,13 @@ final class ConnectionTest extends SshManagerTestCase {
             \sshmanager::checkConnection($host->getId());
             $this->fail('sshmanager_connectionException attendue');
         } catch (\sshmanager_connectionException $exception) {
-            $this->assertStringStartsWith('Connexion impossible à 127.0.0.1:2299 : ', $exception->getMessage());
+            $this->assertStringStartsWith('Connection to 127.0.0.1:2299 failed (phpseclib: ', $exception->getMessage());
             $this->assertStringContainsString('Connection refused', $exception->getMessage());
             $this->assertInstanceOf(\RuntimeException::class, $exception->getPrevious());
         }
         $this->assertLessThan(1.0, microtime(true) - $start);
         $this->assertCount(1, $this->logMessages('sshmanager', 'error'));
+        $this->assertCount(1, $this->logMessagesContaining('Original exception: phpseclib4\\Exception\\', 'sshmanager', 'debug'));
     }
 
     public function testConnectionIsReusedBetweenCalls(): void {

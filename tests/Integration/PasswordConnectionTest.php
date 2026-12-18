@@ -24,6 +24,6 @@ final class PasswordConnectionTest extends SshManagerTestCase {
         $this->assertTrue($result->isSuccess());
         $this->assertSame('ssh-test-ok', $result->output);
         \sshmanager::closeConnection($host->getId());
-        $this->assertContains('[' . $host->getName() . '] Connections closed', $this->logMessages('sshmanager', 'debug'));
+        $this->assertContains('[' . $host->getName() . '] SSH and SFTP connections closed', $this->logMessages('sshmanager', 'debug'));
     }
 }

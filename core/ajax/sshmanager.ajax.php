@@ -57,7 +57,12 @@ try {
     }
 
     if (init('action') == 'getTemplateCommands') {
-        $commands = sshmanager::getTemplateCommands();
+        try {
+            $commands = sshmanager::getTemplateCommands();
+        } catch (RuntimeException $e) {
+            // Déjà journalisée ; message traduit pour la page, avec le message de SSH Manager en détail.
+            throw new Exception(sprintf(__('Fichier des modèles de commandes introuvable ou invalide (%s)', __FILE__), $e->getMessage()), 0, $e);
+        }
         ajax::success($commands);
     }
 
@@ -69,34 +74,34 @@ try {
             $plugin = plugin::byId($usedByEqLogic->getEqType_name());
             $return .= '<a class="btn btn-xs btn-info"><img class="img-responsive" style="width:15px;display:inline-block;" src="' . $plugin->getPathImgIcon() . '" /> ' . $plugin->getName(). ' </a>';
             if ($usedByEqLogic->getIsEnable() != 1) {
-                log::add('sshmanager', 'debug', '[' . $eqLogic->getName() . '][UsedByEqLogic] ' . 'L\'équipement ' . $usedByEqLogic->getHumanName(false) . ' utilise cet objet mais est désactivé');
+                log::add('sshmanager', 'debug', '[' . $eqLogic->getName() . '][UsedByEqLogic] Equipment ' . $usedByEqLogic->getHumanName(false) . ' uses this host and is disabled');
                 $return .= ' - <a href="' . $usedByEqLogic->getLinkToConfiguration() . '" class="btn btn-xs btn-secondary">' . $usedByEqLogic->getHumanName(true) . '</a><br/>';
             } else {
-                log::add('sshmanager', 'debug', '[' . $eqLogic->getName() . '][UsedByEqLogic] ' . 'L\'équipement ' . $usedByEqLogic->getHumanName(false) . ' utilise cet objet et est actif');
+                log::add('sshmanager', 'debug', '[' . $eqLogic->getName() . '][UsedByEqLogic] Equipment ' . $usedByEqLogic->getHumanName(false) . ' uses this host and is enabled');
                 $return .= ' - <a href="' . $usedByEqLogic->getLinkToConfiguration() . '" class="btn btn-xs btn-info">' . $usedByEqLogic->getHumanName(true) . '</a><br/>';
             }
         }
         $usedByScenarios = sshmanager::customUsedBy('scenario', init('eqLogic_id'));
         if (count($usedByScenarios) == 0) {
-            log::add('sshmanager', 'debug', '[' . $eqLogic->getName() . '][UsedByScenario] ' . 'L\'équipement ' . $eqLogic->getHumanName(false) . ' n\'est utilisé par aucun scénario');
+            log::add('sshmanager', 'debug', '[' . $eqLogic->getName() . '][UsedByScenario] Equipment ' . $eqLogic->getHumanName(false) . ' is not used by any scenario');
             ajax::success($return);
         } else {
-            log::add('sshmanager', 'debug', '[' . $eqLogic->getName() . '][UsedByScenario] ' . 'L\'équipement ' . $eqLogic->getHumanName(false) . ' est utilisé par : ' . json_encode($usedByScenarios));
+            log::add('sshmanager', 'debug', '[' . $eqLogic->getName() . '][UsedByScenario] Equipment ' . $eqLogic->getHumanName(false) . ' is used by: ' . json_encode($usedByScenarios));
         }
         foreach ($usedByScenarios as $usedByScenario) {
             $scenario = $usedByScenario->getSubElement()->getElement()->getScenario();
             if ($scenario->getIsActive() != 1) {
-                log::add('sshmanager', 'debug', '[' . $eqLogic->getName() . '][UsedByScenario] ' . 'L\'équipement ' . $usedByScenario->getHumanName(false) . ' utilise cet objet mais est désactivé');
+                log::add('sshmanager', 'debug', '[' . $eqLogic->getName() . '][UsedByScenario] Expression ' . $usedByScenario->getHumanName(false) . ' uses this host, scenario disabled');
                 $return .= '<a href="' . $scenario->getLinkToConfiguration() . '&search=' . urlencode($eqLogic->getHumanName()) . '" class="btn btn-xs btn-info">' . $scenario->getHumanName(true) . '</a><br/>';
             } else {
-                log::add('sshmanager', 'debug', '[' . $eqLogic->getName() . '][UsedByScenario] ' . 'L\'équipement ' . $usedByScenario->getHumanName(false) . ' utilise cet objet et est actif');
+                log::add('sshmanager', 'debug', '[' . $eqLogic->getName() . '][UsedByScenario] Expression ' . $usedByScenario->getHumanName(false) . ' uses this host, scenario enabled');
                 $return .= '<a href="' . $scenario->getLinkToConfiguration() . '&search=' . urlencode($eqLogic->getHumanName()) . '" class="btn btn-xs btn-primary">' . $scenario->getHumanName(true) . '</a><br/>';
             }
         }
         ajax::success($return);
     }
 
-    throw new Exception(__('Aucune méthode correspondante à : ', __FILE__) . init('action'));
+    throw new Exception(sprintf(__('Aucune méthode correspondante à : %s', __FILE__), init('action')));
     /*     * *********Catch exception*************** */
 } catch (Exception $e) {
     ajax::error(displayException($e), $e->getCode());

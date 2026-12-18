@@ -76,20 +76,20 @@ function sshmanager_update() {
                 exec('rm -rf ' . escapeshellarg($path) . ' 2>&1', $output, $returnVar);
                 if ($returnVar !== 0) {
                     $cleanupErrors++;
-                    log::add('sshmanager', 'warning', '[CLEANUP_KO] Echec suppression "' . $path . '" (Code: ' . $returnVar . ') : ' . implode(' ', $output));
+                    log::add('sshmanager', 'warning', '[CLEANUP_KO] Cannot remove "' . $path . '" (exit code ' . $returnVar . ', rm: ' . implode(' ', $output) . ')');
                 } else {
                     $cleanupRemoved++;
-                    log::add('sshmanager', 'info', '[CLEANUP_OK] Chemin supprimé : ' . $path);
+                    log::add('sshmanager', 'info', '[CLEANUP_OK] Path removed: ' . $path);
                 }
             }
         }
-        $cleanupSummary = count($pathsToRemove) . ' chemin(s) vérifié(s), ' . $cleanupRemoved . ' supprimé(s)';
+        $cleanupSummary = count($pathsToRemove) . ' path(s) checked, ' . $cleanupRemoved . ' removed';
         if ($cleanupErrors > 0) {
-            $cleanupSummary .= ', ' . $cleanupErrors . ' erreur(s)';
+            $cleanupSummary .= ', ' . $cleanupErrors . ' error(s)';
         }
         log::add('sshmanager', 'debug', '[CLEANUP] ' . $cleanupSummary);
     } catch (Exception $e) {
-        log::add('sshmanager', 'warning', '[CLEANUP_KO] Erreur lors du nettoyage : ' . $e->getMessage());
+        log::add('sshmanager', 'warning', '[CLEANUP_KO] Cleanup failed (error: ' . $e->getMessage() . ')');
     }
 }
 
@@ -97,9 +97,9 @@ function sshmanager_remove() {
     // Close all active SSH and SFTP connections
     try {
         sshmanager::closeAllConnections();
-        log::add('sshmanager', 'info', '[REMOVE] Active connections closed');
+        log::add('sshmanager', 'info', '[REMOVE] All SSH and SFTP connections closed');
     } catch (Exception $e) {
-        log::add('sshmanager', 'error', '[REMOVE] Error closing connections :: ' . $e->getMessage());
+        log::add('sshmanager', 'error', '[REMOVE] Cannot close connections (error: ' . $e->getMessage() . ')');
     }
     
     // Remove all cron jobs

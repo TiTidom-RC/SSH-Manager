@@ -59,7 +59,7 @@ final class SftpTest extends SshManagerTestCase {
     }
 
     public function testUploadFileWithMissingLocalFileIsRejected(): void {
-        $message = 'Fichier local introuvable ou illisible : ' . $this->local . '-absent';
+        $message = 'Local file missing or unreadable: ' . $this->local . '-absent';
 
         try {
             \sshmanager::uploadFile($this->host->getId(), $this->local . '-absent', $this->remote);
@@ -93,6 +93,7 @@ final class SftpTest extends SshManagerTestCase {
             } catch (\sshmanager_fileTransferException $exception) {
                 $this->assertSame($operation, $exception->getLabel());
                 $this->assertStringContainsString($this->remote . '-absent', $exception->getMessage());
+                $this->assertStringContainsString('(phpseclib: ', $exception->getMessage());
             }
         }
         $this->assertCount(2, $this->logMessages('sshmanager', 'warning'));

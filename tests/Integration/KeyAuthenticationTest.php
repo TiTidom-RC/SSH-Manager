@@ -61,8 +61,8 @@ final class KeyAuthenticationTest extends SshManagerTestCase {
      */
     public static function wrongPassphrases(): array {
         return [
-            'phrase absente' => ['', 'Clé SSH chiffrée : phrase de passe non configurée'],
-            'phrase fausse' => ['phrase-fausse', 'Clé SSH illisible : format non pris en charge ou phrase de passe fausse'],
+            'phrase absente' => ['', 'SSH key is encrypted: passphrase not configured'],
+            'phrase fausse' => ['phrase-fausse', 'Unreadable SSH key: unsupported format or wrong passphrase'],
         ];
     }
 

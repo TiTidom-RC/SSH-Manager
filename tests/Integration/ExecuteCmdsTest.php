@@ -79,8 +79,8 @@ final class ExecuteCmdsTest extends SshManagerTestCase {
         $this->assertSame(7, $results[7]->label);
         $this->assertSame('c', $results[7]->output);
         $this->assertSame([
-            '[' . $this->host->getName() . "][vide] Commande rejetée : vide ou qui n'est pas une chaîne",
-            '[' . $this->host->getName() . "][nombre] Commande rejetée : vide ou qui n'est pas une chaîne",
+            '[' . $this->host->getName() . '][vide] Command rejected: empty or not a string',
+            '[' . $this->host->getName() . '][nombre] Command rejected: empty or not a string',
         ], $this->logMessages('sshmanager', 'warning'));
     }
 
@@ -88,7 +88,7 @@ final class ExecuteCmdsTest extends SshManagerTestCase {
         $this->runCommand($this->host, 'echo journal');
 
         $prefix = '[' . $this->host->getName() . '][commande] ';
-        $this->assertContains($prefix . 'Cmd :: echo journal', $this->logMessages('sshmanager', 'debug'));
-        $this->assertCount(1, $this->logMessagesContaining($prefix . 'Cmd Result (status completed, exit 0, ', 'sshmanager', 'debug'));
+        $this->assertContains($prefix . 'Command: echo journal', $this->logMessages('sshmanager', 'debug'));
+        $this->assertCount(1, $this->logMessagesContaining($prefix . 'Result (completed, exit 0, ', 'sshmanager', 'debug'));
     }
 }
