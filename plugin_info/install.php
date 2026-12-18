@@ -96,8 +96,8 @@ function sshmanager_update() {
 function sshmanager_remove() {
     // Close all active SSH and SFTP connections
     try {
-        $count = sshmanager::closeAllConnections();
-        log::add('sshmanager', 'info', "[REMOVE] Closed {$count} active connection(s)");
+        sshmanager::closeAllConnections();
+        log::add('sshmanager', 'info', '[REMOVE] Active connections closed');
     } catch (Exception $e) {
         log::add('sshmanager', 'error', '[REMOVE] Error closing connections :: ' . $e->getMessage());
     }

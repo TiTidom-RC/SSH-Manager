@@ -7,10 +7,9 @@ use SshManager\Tests\Support\SshManagerTestCase;
 use SshManager\Tests\Support\SshTestEnv;
 
 /**
- * Caractérisation (v1.2.6, phpseclib 3) : ce que SSH Manager écrit dans son journal.
- * La commande et sa sortie sont journalisées en debug ; une erreur pendant une commande recopie le journal
- * phpseclib détaillé (LOG_COMPLEX). Le mot de passe de connexion n'y apparaît pas : phpseclib le remplace
- * lui-même dans son journal. Le point S1 (masquage des secrets) étendra ces vérifications.
+ * Ce que SSH Manager écrit dans son journal et dans ses exceptions : la commande et sa sortie en debug, le
+ * journal phpseclib détaillé dans l'exception (getDebugLog). Le mot de passe de connexion n'y apparaît pas :
+ * phpseclib le remplace lui-même dans son journal. Le point S1 (masquage des secrets) étendra ces vérifications.
  */
 final class LogSecretsTest extends SshManagerTestCase {
     protected function setUp(): void {
@@ -27,32 +26,25 @@ final class LogSecretsTest extends SshManagerTestCase {
     public function testCommandAndOutputAreLoggedButNotThePassword(): void {
         $host = HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_PASS'), SshTestEnv::get('SSH_TEST_PASSWORD_PASS'));
 
-        \sshmanager::executeCmds($host->getId(), 'echo sortie-journal');
+        $this->runCommand($host, 'echo sortie-journal');
 
-        $debug = $this->logMessages('sshmanager', 'debug');
-        $this->assertContains('[' . $host->getName() . '] Cmd :: echo sortie-journal', $debug);
-        $this->assertContains('[' . $host->getName() . '] Cmd Result :: sortie-journal', $debug);
+        $this->assertContains('[' . $host->getName() . '][commande] Cmd :: echo sortie-journal', $this->logMessages('sshmanager', 'debug'));
+        $this->assertCount(1, $this->logMessagesContaining(') :: sortie-journal', 'sshmanager', 'debug'));
         $this->assertNotInLogs(SshTestEnv::get('SSH_TEST_PASSWORD_PASS'));
     }
 
-    public function testWrongPasswordIsNotLogged(): void {
-        $host = HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_PASS'), 'secret-faux-a-ne-pas-journaliser');
-
-        \sshmanager::checkSSHConnection($host->getId());
-
-        $this->assertNotInLogs('secret-faux-a-ne-pas-journaliser');
-    }
-
-    public function testDetailedPhpseclibLogIsCopiedWithoutThePassword(): void {
-        $host = HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_PASS'), SshTestEnv::get('SSH_TEST_PASSWORD_PASS'));
+    public function testWrongPasswordIsNeitherLoggedNorInTheException(): void {
+        $secret = 'secret-faux-a-ne-pas-journaliser';
+        $host = HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_PASS'), $secret);
 
         try {
-            \sshmanager::executeCmds($host->getId(), 'kill -9 $PPID');
-        } catch (\SSHException $exception) {
+            \sshmanager::checkConnection($host->getId());
+            $this->fail('sshmanager_authenticationException attendue');
+        } catch (\sshmanager_authenticationException $exception) {
+            $this->assertNotSame('', $exception->getDebugLog());
+            $this->assertStringNotContainsString($secret, $exception->getDebugLog());
+            $this->assertStringNotContainsString($secret, $exception->getMessage());
         }
-
-        $detailed = array_filter($this->logMessages('sshmanager', 'debug'), fn (string $message) => strpos($message, 'RuntimeEx Logs ::') !== false);
-        $this->assertCount(1, $detailed);
-        $this->assertNotInLogs(SshTestEnv::get('SSH_TEST_PASSWORD_PASS'));
+        $this->assertNotInLogs($secret);
     }
 }

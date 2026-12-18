@@ -28,6 +28,22 @@ abstract class SshManagerTestCase extends TestCase {
     }
 
     /**
+     * Exécute une seule commande (lot d'un élément) et rend son résultat.
+     */
+    protected function runCommand(\sshmanager $host, string $command, ?int $timeout = null): \sshmanager_commandResult {
+        return \sshmanager::executeCmds($host->getId(), ['commande' => $command], $timeout)['commande'];
+    }
+
+    /**
+     * Messages journalisés contenant un texte.
+     *
+     * @return list<string>
+     */
+    protected function logMessagesContaining(string $text, string $plugin = 'sshmanager', ?string $level = null): array {
+        return array_values(array_filter($this->logMessages($plugin, $level), fn (string $message) => strpos($message, $text) !== false));
+    }
+
+    /**
      * Messages journalisés par un plugin, éventuellement filtrés par niveau.
      *
      * @return list<string>

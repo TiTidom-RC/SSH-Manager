@@ -18,6 +18,7 @@ final class CommandResultTest extends SshManagerTestCase {
         $this->assertFalse($this->makeResult(\sshmanager_commandStatus::Completed, null)->isSuccess());
         $this->assertFalse($this->makeResult(\sshmanager_commandStatus::TimedOut, null)->isSuccess());
         $this->assertFalse($this->makeResult(\sshmanager_commandStatus::ConnectionLost, null)->isSuccess());
+        $this->assertFalse($this->makeResult(\sshmanager_commandStatus::Rejected, null)->isSuccess());
     }
 
     public function testPropertiesKeepWhatWasGiven(): void {
@@ -40,7 +41,7 @@ final class CommandResultTest extends SshManagerTestCase {
 
     public function testStatusValuesAreStable(): void {
         $this->assertSame(
-            ['completed', 'timedOut', 'connectionLost'],
+            ['completed', 'timedOut', 'connectionLost', 'rejected'],
             array_map(fn (\sshmanager_commandStatus $status) => $status->value, \sshmanager_commandStatus::cases())
         );
     }

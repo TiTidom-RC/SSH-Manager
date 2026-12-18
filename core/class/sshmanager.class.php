@@ -19,42 +19,28 @@
 require_once __DIR__  . '/../../../../core/php/core.inc.php';
 require_once __DIR__ . '/../../vendor/autoload.php';
 
-use phpseclib3\Net\SSH2;
-use phpseclib3\Crypt\PublicKeyLoader;
-use phpseclib3\Net\SFTP;
+use phpseclib4\Crypt\Common\PrivateKey;
+use phpseclib4\Crypt\PublicKeyLoader;
+use phpseclib4\Exception\ConnectionClosedException;
+use phpseclib4\Exception\FileSystemException;
+use phpseclib4\Exception\NoKeyLoadedException;
+use phpseclib4\Exception\PasswordNeededException;
+use phpseclib4\Exception\SSHChannelExitSignalException;
+use phpseclib4\Net\SFTP;
+use phpseclib4\Net\SSH2;
 
 if (!defined('NET_SSH2_LOGGING')) {
-    define('NET_SSH2_LOGGING', 2); // SSH2::LOG_COMPLEX
+    define('NET_SSH2_LOGGING', SSH2::LOG_COMPLEX);
 }
 
 if (!defined('NET_SFTP_LOGGING')) {
-    define('NET_SFTP_LOGGING', 2); // SFTP::LOG_COMPLEX
-}
-
-class SSHConnectException extends \RuntimeException {
-
-}
-
-class SSHException extends \RuntimeException {
-    private $log;
-    private $lastError;
-
-    public function __construct($message, $lastError = '', $log = '') {
-        parent::__construct($message);
-        $this->log = $log;
-        $this->lastError = $lastError;
-    }
-
-    public function getLastError() {
-        return $this->lastError;
-    }
-
-    public function getLog() {
-        return $this->log;
-    }
+    define('NET_SFTP_LOGGING', SFTP::LOG_COMPLEX);
 }
 
 class sshmanager extends eqLogic {
+
+    /** Version des méthodes appelées par les autres plugins ; ne change que si elles changent de façon incompatible. */
+    const VERSION = 2;
 
     const COMMANDS_FILEPATH = __DIR__ . '/../../data/commands/commands.json';
 
@@ -163,166 +149,95 @@ class sshmanager extends eqLogic {
         }
     }
 
-    // Methods used by client plugins
+    // Méthodes publiques, appelées par les autres plugins (contrat décrit dans le README)
 
-    public static function getRemoteHosts() {
+    /**
+     * Hôtes actifs.
+     *
+     * @return array<int, string> ID de l'hôte => nom
+     */
+    public static function getRemoteHosts(): array {
         $hosts = [];
         foreach (eqLogic::byType(__CLASS__, true) as $sshmanager) {
             $hosts[$sshmanager->getId()] = $sshmanager->getName();
         }
         return $hosts;
     }
-    
-    public static function checkSFTPConnection($hostId) {
-        /** @var sshmanager */
-        $sshmanager = eqLogic::byId($hostId);
-        if (!is_object($sshmanager)) {
-            throw new Exception('Invalid Host Id');
-        }
-        // log::add(__CLASS__, 'debug', "[{$sshmanager->getName()}] Check SFTP Connection");
-        return $sshmanager->internalCheckSFTPConnection();
+
+    /**
+     * Ouvre la connexion SSH de l'hôte, ou vérifie que celle en cache est toujours ouverte.
+     *
+     * @throws sshmanager_exception
+     */
+    public static function checkConnection(int $hostId): void {
+        self::hostById($hostId)->getClient(false);
     }
 
     /**
-     * check ssh connection on the remote host provided by hostId
+     * Exécute un lot de commandes sur l'hôte, une par une, sur la même connexion.
      *
-     * @param int $hostId
-     * @return bool $status
-     */
-    public static function checkSSHConnection($hostId) {
-        /** @var sshmanager */
-        $sshmanager = eqLogic::byId($hostId);
-        if (!is_object($sshmanager)) {
-            throw new Exception('Invalid Host Id');
-        }
-        // log::add(__CLASS__, 'debug', "[{$sshmanager->getName()}] Check SSH Connection");
-        return $sshmanager->internalCheckSSHConnection();
-    }
-
-    // TODO Add a timeout option to executeCmds
-
-    /**
-     * execute ssh cmd on the remote host provided by hostId
+     * Une commande en échec ne concerne qu'elle : son résultat porte son état et son code de retour.
+     * Une exception n'est levée que si plus aucune commande ne peut s'exécuter ; elle porte les résultats
+     * déjà obtenus (getResults()).
      *
-     * @param int $hostId
-     * @param array|string $commands
-     * @return array|string $results
+     * @param array<string|int, mixed> $commands libellé => commande shell
+     * @param ?int $timeout délai de chaque commande, en secondes ; délai de l'hôte si null
+     * @return array<string|int, sshmanager_commandResult> résultats, avec les clés de $commands
+     * @throws sshmanager_exception
      */
-    public static function executeCmds($hostId, $commands, $cmdName = '') {
-        /** @var sshmanager */
-        $sshmanager = eqLogic::byId($hostId);
-        if (!is_object($sshmanager)) {
-            throw new Exception('Invalid Host Id');
-        }
-
-        if (is_array($commands)) {
-            log::add(__CLASS__, 'debug', "[{$sshmanager->getName()}] Cmds :: " . json_encode($commands));
-            $results = [];
-            foreach ($commands as $cmd) {
-                if (trim($cmd) === '') {
-                    log::add(__CLASS__, 'warning', '[' . $sshmanager->getName() . '] ' . (!empty($cmdName) ? $cmdName : 'Cmd') . ' :: Empty command (array)');
-                    $results[] = '';
-                    continue;
-                }
-                $results[] = $sshmanager->internalExecuteCmd($cmd);
-            }
-            return $results;
-        } elseif (is_string($commands)) {
-            if (trim($commands) === '') {
-                log::add(__CLASS__, 'warning', '[' . $sshmanager->getName() . '] ' . (!empty($cmdName) ? $cmdName : 'Cmd') . ' :: Empty command (string)');
-                return '';
-            }
-            return $sshmanager->internalExecuteCmd($commands, $cmdName);
-        } else {
-            throw new Exception('Invalid Command Type');
-        }
+    public static function executeCmds(int $hostId, array $commands, ?int $timeout = null): array {
+        return self::hostById($hostId)->internalExecuteCmds($commands, $timeout);
     }
 
     /**
-     * send a file to the remote host
+     * Envoie un fichier local vers l'hôte.
      *
-     * @param int $hostId
-     * @param string $localFile - path to the local file
-     * @param string $remoteFile - path to the remote file
-     * @return bool - true if the file was sent successfully
+     * @param bool $resume reprend un envoi interrompu, à la taille du fichier distant
+     * @throws sshmanager_exception
      */
-    public static function sendFile($hostId, string $localFile, string $remoteFile, $resume = false) {
-        /** @var sshmanager */
-        $sshmanager = eqLogic::byId($hostId);
-        if (!is_object($sshmanager)) {
-            throw new Exception('Invalid Host Id');
-        }
-        return $sshmanager->internalSendFile($localFile, $remoteFile, $resume);
+    public static function uploadFile(int $hostId, string $localFile, string $remoteFile, bool $resume = false): void {
+        self::hostById($hostId)->internalUploadFile($localFile, $remoteFile, $resume);
     }
 
     /**
-     * get a file from the remote host
+     * Contenu d'un fichier de l'hôte.
      *
-     * @param int $hostId
-     * @param string $remoteFile - path to the remote file
-     * @param string $localFile - path to the local file
-     * @param bool $resume - resume the download
-     * @return bool - true if the file was received successfully
+     * @throws sshmanager_exception
      */
-    public static function getFile($hostId, string $remoteFile, $localFile = false) {
-        /** @var sshmanager */
-        $sshmanager = eqLogic::byId($hostId);
-        if (!is_object($sshmanager)) {
-            throw new Exception('Invalid Host Id');
-        }
-        return $sshmanager->internalGetFile($remoteFile, $localFile);
+    public static function readFile(int $hostId, string $remoteFile): string {
+        return self::hostById($hostId)->internalReadFile($remoteFile);
     }
 
     /**
-     * Close SSH and SFTP connections for a specific host
+     * Copie un fichier de l'hôte dans un fichier local.
      *
-     * @param int $hostId
-     * @return bool - true if at least one connection was closed
+     * @throws sshmanager_exception
      */
-    public static function closeConnection($hostId) {
-        /** @var sshmanager */
-        $sshmanager = eqLogic::byId($hostId);
-        if (!is_object($sshmanager)) {
-            throw new Exception('Invalid Host Id');
-        }
-        return $sshmanager->internalCloseConnection();
+    public static function downloadFile(int $hostId, string $remoteFile, string $localFile): void {
+        self::hostById($hostId)->internalDownloadFile($remoteFile, $localFile);
     }
 
     /**
-     * Close all SSH and SFTP connections
+     * Ferme les connexions SSH et SFTP de l'hôte ; sans effet si aucune n'est ouverte.
      *
-     * @return int - number of connections closed
+     * @throws sshmanager_exception
      */
-    public static function closeAllConnections() {
-        $count = 0;
-        
-        foreach (self::$_ssh2_client as $eqLogicID => $ssh2) {
-            try {
-                $ssh2->disconnect();
-                unset(self::$_ssh2_client[$eqLogicID]);
-                $count++;
-                log::add(__CLASS__, 'debug', "SSH2 connection closed for eqLogic {$eqLogicID}");
-            } catch (Exception $e) {
-                log::add(__CLASS__, 'error', "Error closing SSH2 connection {$eqLogicID} :: {$e->getMessage()}");
+    public static function closeConnection(int $hostId): void {
+        self::hostById($hostId)->internalCloseConnection();
+    }
+
+    /**
+     * Ferme toutes les connexions SSH et SFTP ouvertes par ce processus.
+     */
+    public static function closeAllConnections(): void {
+        foreach ([false, true] as $sftp) {
+            foreach (array_keys($sftp ? self::$sftpClients : self::$sshClients) as $eqLogicId) {
+                self::disconnectClient($eqLogicId, $sftp);
             }
         }
-        
-        foreach (self::$_sftp_client as $eqLogicID => $sftp) {
-            try {
-                $sftp->disconnect();
-                unset(self::$_sftp_client[$eqLogicID]);
-                $count++;
-                log::add(__CLASS__, 'debug', "SFTP connection closed for eqLogic {$eqLogicID}");
-            } catch (Exception $e) {
-                log::add(__CLASS__, 'error', "Error closing SFTP connection {$eqLogicID} :: {$e->getMessage()}");
-            }
-        }
-        
-        log::add(__CLASS__, 'info', "Closed {$count} connection(s)");
-        return $count;
     }
 
-    // end methods used by client plugins
+    // Fin des méthodes publiques
 
     public static function getTemplateCommands() {
         $commandsJson = self::COMMANDS_FILEPATH;
@@ -337,408 +252,391 @@ class sshmanager extends eqLogic {
         return $commands;
     }
 
-    private function getConnectionData() {
-        /** @var string */
-        $host = $this->getConfiguration(self::CONFIG_HOST);
-        /** @var int */
-        $port = $this->getConfiguration(self::CONFIG_PORT, self::DEFAULT_PORT);
-        /** @var int */
-        $timeout = $this->getConfiguration(self::CONFIG_TIMEOUT, self::DEFAULT_TIMEOUT);
+    /**
+     * Hôte SSH Manager d'après son ID.
+     *
+     * @throws sshmanager_configurationException ID inconnu ou équipement d'un autre plugin
+     */
+    private static function hostById(int $hostId): sshmanager {
+        $host = eqLogic::byId($hostId);
+        if (!($host instanceof sshmanager)) {
+            $message = sprintf(__('Hôte SSH Manager introuvable (ID %d)', __FILE__), $hostId);
+            log::add(__CLASS__, 'warning', $message);
+            throw new sshmanager_configurationException($message);
+        }
+        return $host;
+    }
 
-        if ($host == "") {
-            log::add(__CLASS__, 'error', '[' . $this->getName() .  '] Host name or IP not defined');
-            throw new RuntimeException(__('Adresse IP ou nom d\'hôte non configuré', __FILE__));
+    /**
+     * Journalise un échec une seule fois, là où il est constaté, et crée l'exception correspondante.
+     *
+     * @param class-string<sshmanager_exception> $class
+     * @param array<string|int, sshmanager_commandResult> $results
+     */
+    private function failure(
+        string $class,
+        string $level,
+        string $message,
+        string|int $label = '',
+        array $results = [],
+        ?SSH2 $client = null,
+        ?Throwable $previous = null
+    ): sshmanager_exception {
+        log::add(__CLASS__, $level, $this->logPrefix($label) . $message);
+        return new $class($message, (int) $this->getId(), $this->getName(), $label, $results, self::clientLog($client), $previous);
+    }
+
+    private function logPrefix(string|int $label = ''): string {
+        return '[' . $this->getName() . ']' . ($label !== '' ? '[' . $label . ']' : '') . ' ';
+    }
+
+    /**
+     * Journal détaillé de phpseclib d'une connexion.
+     */
+    private static function clientLog(?SSH2 $client): string {
+        if ($client === null) {
+            return '';
+        }
+        $log = $client instanceof SFTP ? $client->getSFTPLog() : $client->getLog();
+        return is_array($log) ? implode("\n", $log) : (string) $log;
+    }
+
+    /**
+     * Adresse, port et délai de l'hôte, vérifiés.
+     *
+     * @return array{string, int, int}
+     * @throws sshmanager_configurationException
+     */
+    private function getConnectionData(): array {
+        $host = trim((string) $this->getConfiguration(self::CONFIG_HOST));
+        if ($host === '') {
+            throw $this->failure(sshmanager_configurationException::class, 'warning', __("Adresse IP ou nom d'hôte non configuré", __FILE__));
+        }
+
+        $port = $this->getConfiguration(self::CONFIG_PORT, self::DEFAULT_PORT);
+        if ($port === '' || $port === null) {
+            $port = self::DEFAULT_PORT;
+        }
+        $port = filter_var($port, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 65535]]);
+        if ($port === false) {
+            throw $this->failure(sshmanager_configurationException::class, 'warning', __('Port invalide : nombre entier de 1 à 65535 attendu', __FILE__));
+        }
+
+        $timeout = $this->getConfiguration(self::CONFIG_TIMEOUT, self::DEFAULT_TIMEOUT);
+        if ($timeout === '' || $timeout === null) {
+            $timeout = self::DEFAULT_TIMEOUT;
+        }
+        $timeout = filter_var($timeout, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($timeout === false) {
+            throw $this->failure(sshmanager_configurationException::class, 'warning', __('Délai invalide : nombre entier de secondes, au moins 1, attendu', __FILE__));
         }
 
         return [$host, $port, $timeout];
     }
 
-    private function getAuthenticationData() {
-        /** @var string */
-        $username = $this->getConfiguration(self::CONFIG_USERNAME);
-        if ($username == "") {
-            log::add(__CLASS__, 'error', '[' . $this->getName() .  '] Username not defined');
-            throw new RuntimeException(__('Nom d\'utilisateur non configuré', __FILE__));
+    /**
+     * Identifiant et mot de passe ou clé privée de l'hôte.
+     *
+     * @return array{string, string|PrivateKey}
+     * @throws sshmanager_configurationException|sshmanager_authenticationException
+     */
+    private function getAuthenticationData(): array {
+        $username = (string) $this->getConfiguration(self::CONFIG_USERNAME);
+        if ($username === '') {
+            throw $this->failure(sshmanager_configurationException::class, 'warning', __("Nom d'utilisateur non configuré", __FILE__));
         }
 
-        /** @var string */
-        $authmethod = $this->getConfiguration(self::CONFIG_AUTH_METHOD, self::DEFAULT_AUTH_METHOD);
-
-        switch ($authmethod) {
-            case self::CONFIG_PASSWORD:
-                $keyOrpassword = $this->getConfiguration(self::CONFIG_PASSWORD);
-                if ($keyOrpassword == "") {
-                    log::add(__CLASS__, 'error', '[' . $this->getName() .  '] Password not defined');
-                    throw new RuntimeException(__('Mot de passe non configuré', __FILE__));
+        $authMethod = $this->getConfiguration(self::CONFIG_AUTH_METHOD, self::DEFAULT_AUTH_METHOD);
+        switch ($authMethod) {
+            case self::AUTH_METHOD_PASSWORD:
+                $password = (string) $this->getConfiguration(self::CONFIG_PASSWORD);
+                if ($password === '') {
+                    throw $this->failure(sshmanager_configurationException::class, 'warning', __('Mot de passe non configuré', __FILE__));
                 }
-                break;
+                return [$username, $password];
+
             case self::AUTH_METHOD_SSH_KEY:
-                $sshkey = $this->getConfiguration(self::CONFIG_SSH_KEY);
-                $sshpassphrase = $this->getConfiguration(self::CONFIG_SSH_PASSPHRASE);
-                if ($sshkey == "") {
-                    log::add(__CLASS__, 'error', '[' . $this->getName() .  '] SSH Key not defined');
-                    throw new RuntimeException(__('Clé SSH non configurée', __FILE__));
+                $sshKey = (string) $this->getConfiguration(self::CONFIG_SSH_KEY);
+                if ($sshKey === '') {
+                    throw $this->failure(sshmanager_configurationException::class, 'warning', __('Clé SSH non configurée', __FILE__));
                 }
+                $passphrase = (string) $this->getConfiguration(self::CONFIG_SSH_PASSPHRASE);
                 try {
-                    $keyOrpassword = PublicKeyLoader::load($sshkey, $sshpassphrase);
-                } catch (\phpseclib3\Exception\NoKeyLoadedException $ex) {
-                    log::add(__CLASS__, 'error', '[' . $this->getName() .  '] ' . $ex->getMessage());
-                    throw $ex;
+                    $key = PublicKeyLoader::load($sshKey, $passphrase === '' ? null : $passphrase);
+                } catch (PasswordNeededException $e) {
+                    throw $this->failure(sshmanager_authenticationException::class, 'error', __('Clé SSH chiffrée : phrase de passe non configurée', __FILE__), previous: $e);
+                } catch (NoKeyLoadedException $e) {
+                    throw $this->failure(sshmanager_authenticationException::class, 'error', __('Clé SSH illisible : format non pris en charge ou phrase de passe fausse', __FILE__), previous: $e);
                 }
-                break;
-            case self::AUTH_METHOD_AGENT:
-                //TODO: check if agent auth could be useful? we only need to uncomment the following line and remove the exception
-                // $keyOrpassword = new \phpseclib3\System\SSH\Agent();
-                throw new RuntimeException(sprintf(__("Méthode d'authentification non supportée: %s", __FILE__), $authmethod));
-                break;
+                if (!($key instanceof PrivateKey)) {
+                    throw $this->failure(sshmanager_authenticationException::class, 'error', __("La clé SSH configurée n'est pas une clé privée", __FILE__));
+                }
+                return [$username, $key];
+
             default:
-                throw new RuntimeException(sprintf(__("Méthode d'authentification non supportée: %s", __FILE__), $authmethod));
+                throw $this->failure(sshmanager_configurationException::class, 'warning', sprintf(__("Méthode d'authentification non prise en charge : %s", __FILE__), $authMethod));
         }
-        return [$username, $keyOrpassword];
     }
 
-    private function internalSendFile(string $localFile, string $remoteFile, $resume = false) {	
-        if (!file_exists($localFile)) {
-            log::add(__CLASS__, 'error', "[{$this->getName()}] SFTP Local file not found :: {$localFile}");
-            return false;
+    /** @var array<int, SSH2> connexions SSH ouvertes, par ID d'hôte */
+    private static array $sshClients = [];
+
+    /** @var array<int, SFTP> connexions SFTP ouvertes, par ID d'hôte */
+    private static array $sftpClients = [];
+
+    /**
+     * Connexion SSH ou SFTP de l'hôte : celle en cache si elle est toujours ouverte, sinon une nouvelle.
+     *
+     * @throws sshmanager_exception
+     */
+    private function getClient(bool $sftp): SSH2 {
+        $eqLogicId = (int) $this->getId();
+        $client = $sftp ? (self::$sftpClients[$eqLogicId] ?? null) : (self::$sshClients[$eqLogicId] ?? null);
+        if ($client !== null) {
+            if ($client->isConnected() && $client->isAuthenticated()) {
+                return $client;
+            }
+            log::add(__CLASS__, 'debug', $this->logPrefix() . ($sftp ? 'SFTP' : 'SSH') . ' connection closed, reconnecting');
+            self::disconnectClient($eqLogicId, $sftp);
         }
-        
-        try {
-            $sftp = $this->getSFTPClient();
-        } catch (RuntimeException $ex) {
-            log::add(__CLASS__, 'error', "[{$this->getName()}] SFTP (GetSFTPClient) RunTimeEx :: {$ex->getMessage()}");
-            throw new RuntimeException("SFTP (GetSFTPClient) RunTimeEx :: {$ex->getMessage()}");
-        } catch (\Throwable $th) {
-            log::add(__CLASS__, 'error', "[{$this->getName()}] SFTP (GetSFTPClient) General Exception :: " . $th->getMessage());
-            throw $th;
-        }
 
-        $result = false;
-        log::add(__CLASS__, 'debug', '[' . $this->getName() . '] Send file :: ' . $localFile);
-
-        try {
-            // @throws \UnexpectedValueException — on receipt of unexpected packets
-            // @throws FileNotFoundException - if you're uploading via a file and the file doesn't exist    
-            
-            if ($resume) {
-                $result = $sftp->put($remoteFile, $localFile, SFTP::SOURCE_LOCAL_FILE | SFTP::RESUME);
-            } else {
-                $result = $sftp->put($remoteFile, $localFile, SFTP::SOURCE_LOCAL_FILE);
-            }
-
-        } catch (\UnexpectedValueException $ex) {
-            log::add(__CLASS__, 'debug', "[{$this->getName()}] SFTP (SendFile) Remote File Expected :: {$localFile}");
-            log::add(__CLASS__, 'error', "[{$this->getName()}] SFTP (SendFile) UnexpectedValueException :: " . $ex->getMessage());
-
-            log::add(__CLASS__, 'debug', '['. $this->getName() .'] SFTP (SendFile) RuntimeEx LastError :: ' . $sftp->getLastSFTPError());
-            log::add(__CLASS__, 'debug', '['. $this->getName() .'] SFTP (SendFile) RuntimeEx Logs ::' . "\r\n" . $sftp->getSFTPLog());
-            throw new SSHException($ex->getMessage(), $sftp->getLastSFTPError(), $sftp->getSFTPLog());
-
-        } catch (\phpseclib3\Exception\FileNotFoundException $ex) {
-            log::add(__CLASS__, 'debug', "[{$this->getName()}] SFTP (SendFile) Local File Expected :: {$localFile}");
-            log::add(__CLASS__, 'error', "[{$this->getName()}] SFTP (SendFile) FileNotFoundException :: " . $ex->getMessage());
-
-            log::add(__CLASS__, 'debug', '['. $this->getName() .'] SFTP (SendFile) FileNotFoundException LastError :: ' . $sftp->getLastSFTPError());
-            log::add(__CLASS__, 'debug', '['. $this->getName() .'] SFTP (SendFile) FileNotFoundException Logs ::' . "\r\n" . $sftp->getSFTPLog());
-            throw new SSHException($ex->getMessage(), $sftp->getLastSFTPError(), $sftp->getSFTPLog());
-
-        } catch (RuntimeException $ex) {
-            log::add(__CLASS__, 'debug', "[{$this->getName()}] SFTP (SendFile) Local File Expected :: {$localFile}");
-            log::add(__CLASS__, 'error', "[{$this->getName()}] SFTP (SendFile) RunTimeEx :: {$ex->getMessage()}");
-            
-            log::add(__CLASS__, 'debug', '['. $this->getName() .'] SFTP (SendFile) RuntimeEx LastError :: ' . $sftp->getLastSFTPError());
-            log::add(__CLASS__, 'debug', '['. $this->getName() .'] SFTP (SendFile) RuntimeEx Logs ::' . "\r\n" . $sftp->getSFTPLog());
-            throw new SSHException($ex->getMessage(), $sftp->getLastSFTPError(), $sftp->getSFTPLog());
-
-        } catch (\Throwable $th) {
-            log::add(__CLASS__, 'debug', "[{$this->getName()}] SFTP (SendFile) Local File Expected :: {$localFile}");
-            log::add(__CLASS__, 'error', "[{$this->getName()}] SFTP (SendFile) General Exception :: " . $th->getMessage());
-            throw $th;
-        }
-        return $result;
-    }
-
-    private function internalGetFile(string $remoteFile, $localFile = false) {
-        try {
-            $sftp = $this->getSFTPClient();
-        } catch (RuntimeException $ex) {
-            log::add(__CLASS__, 'error', "[{$this->getName()}] SFTP (GetSFTPClient) RunTimeEx :: {$ex->getMessage()}");
-            throw new RuntimeException("SFTP (GetSFTPClient) RunTimeEx :: {$ex->getMessage()}");
-        } catch (\Throwable $th) {
-            log::add(__CLASS__, 'error', "[{$this->getName()}] SFTP (GetSFTPClient) General Exception :: " . $th->getMessage());
-            throw $th;
-        }
-        
-        $result = false;
-        log::add(__CLASS__, 'debug', '[' . $this->getName() . '] Get file :: ' . $remoteFile);
-
-        try {
-            if ($localFile === false) {
-                $result = $sftp->get($remoteFile);
-            } else {
-                $result = $sftp->get($remoteFile, $localFile);
-            }
-
-            if (!$sftp->isConnected()) {
-                log::add(__CLASS__, 'error', '[' . $this->getName() . '] SFTP (GetFile) :: Disconnected');
-                $sftp->disconnect();
-                return $result;
-            }
-
-            if ($sftp->isTimeout()) {
-                log::add(__CLASS__, 'error', '[' . $this->getName() . '] SFTP (GetFile) :: Timeout');
-                $sftp->reset();
-                return $result;
-            }
-
-            if ($result !== false) {
-                log::add(__CLASS__, 'debug', '[' . $this->getName() . '] SFTP (GetFile) Remote File Received :: ' . $remoteFile);
-            }
-        } catch (\UnexpectedValueException $ex) {
-            log::add(__CLASS__, 'debug', '[' . $this->getName() . '] SFTP (GetFile) Remote File Expected :: ' . $remoteFile);
-            log::add(__CLASS__, 'error', "[{$this->getName()}] SFTP (GetFile) UnexpectedValueException :: " . $ex->getMessage());
-            
-            log::add(__CLASS__, 'debug', '['. $this->getName() .'] SFTP (GetFile) UnexpectedValueException LastError :: ' . $sftp->getLastSFTPError());
-            log::add(__CLASS__, 'debug', '['. $this->getName() .'] SFTP (GetFile) UnexpectedValueException Logs ::' . "\r\n" . $sftp->getSFTPLog());
-            throw new SSHException($ex->getMessage(), $sftp->getLastSFTPError(), $sftp->getSFTPLog());
-
-        } catch (RuntimeException $ex) {
-            log::add(__CLASS__, 'debug', '[' . $this->getName() . '] SFTP (GetFile) Remote File Expected :: ' . $remoteFile);
-            log::add(__CLASS__, 'error', "[{$this->getName()}] SFTP (GetFile) RunTimeEx :: {$ex->getMessage()}");
-            
-            log::add(__CLASS__, 'debug', '['. $this->getName() .'] SFTP (GetFile) RuntimeEx LastError :: ' . $sftp->getLastSFTPError());
-            log::add(__CLASS__, 'debug', '['. $this->getName() .'] SFTP (GetFile) RuntimeEx Logs ::' . "\r\n" . $sftp->getSFTPLog());
-            throw new SSHException($ex->getMessage(), $sftp->getLastSFTPError(), $sftp->getSFTPLog());
-
-        } catch (\Throwable $th) {
-            log::add(__CLASS__, 'debug', '[' . $this->getName() . '] SFTP (GetFile) Remote File Expected :: ' . $remoteFile);
-            log::add(__CLASS__, 'error', "[{$this->getName()}] SFTP (GetFile) General Exception :: " . $th->getMessage());
-            throw $th;
-        }
-        return $result;
-    }
-
-    /** @var SSH2[] */
-    private static $_ssh2_client = [];
-
-    /** @var SFTP[] */
-    private static $_sftp_client = [];
-
-    private function getSFTPClient() {
-        $eqLogicID = $this->getId();
-        $eqLogicName = $this->getName();
-        $pid = getmypid();
-
-        if (!(isset(sshmanager::$_sftp_client[$eqLogicID]))) {
-            [$host, $port, $timeout] = $this->getConnectionData();
-            [$username, $keyOrpassword] = $this->getAuthenticationData();
-            log::add(__CLASS__, 'debug', "[{$eqLogicName}] >>>> Creating SFTP client (pid: {$pid}) for eqLogic {$eqLogicID} to {$host}");
-            
-            try {
-                $sftp = new SFTP($host, $port, $timeout);
-            } catch (Exception $e) {
-                log::add(__CLASS__, 'error', "[{$eqLogicName}] >>>> SFTP Exception :: " . $e->getMessage());
-                throw $e;
-            }
-
-            try {
-                if (!$sftp->login($username, $keyOrpassword)) {
-                    log::add(__CLASS__, 'error', "[{$eqLogicName}] >>>> SFTP Login failed for {$username}@{$host}:{$port}");
-                    throw new RuntimeException("SFTP Login failed for {$username}@{$host}:{$port}; please check username and password or ssh key.");
-                }
-            } catch (RuntimeException $ex) {
-                log::add(__CLASS__, 'error', '[' . $eqLogicName . '] SFTP Login Exception :: ' . $ex->getMessage());
-                throw $ex;
-            } catch (\Throwable $th) {
-                log::add(__CLASS__, 'error', "[{$eqLogicName}] SFTP General Exception :: " . $th->getMessage());
-                throw $th;
-            }
-            log::add(__CLASS__, 'debug', "[{$eqLogicName}] >>>> SFTP Connected and authenticated");
-            sshmanager::$_sftp_client[$eqLogicID] = $sftp;
-
+        $client = $this->openClient($sftp);
+        if ($sftp) {
+            self::$sftpClients[$eqLogicId] = $client;
         } else {
-            // log::add(__CLASS__, 'debug', "[" . $eqLogicName . "] >>>> Existing SFTP client (pid: {$pid}) for eqLogic {$eqLogicID}");
+            self::$sshClients[$eqLogicId] = $client;
         }
-        return sshmanager::$_sftp_client[$eqLogicID];
+        return $client;
     }
 
-    private function getSSH2Client() {
-        $eqLogicID = $this->getId();
-        $eqLogicName = $this->getName();
-        $pid = getmypid();
+    /**
+     * Ouvre et authentifie une nouvelle connexion.
+     *
+     * @throws sshmanager_exception
+     */
+    private function openClient(bool $sftp): SSH2 {
+        [$host, $port, $timeout] = $this->getConnectionData();
+        [$username, $credential] = $this->getAuthenticationData();
+        $protocol = $sftp ? 'SFTP' : 'SSH';
+        log::add(__CLASS__, 'debug', $this->logPrefix() . "Opening {$protocol} connection to {$host}:{$port} (pid " . getmypid() . ')');
 
-        if (!(isset(sshmanager::$_ssh2_client[$eqLogicID]))) {
-            [$host, $port, $timeout] = $this->getConnectionData();
-            [$username, $keyOrpassword] = $this->getAuthenticationData();
-            log::add(__CLASS__, 'debug', "[{$eqLogicName}] >>>> Creating SSH2 client (pid: {$pid}) for eqLogic {$eqLogicID} to {$host}");
-            
-            try {
-                $ssh2 = new SSH2($host, $port, $timeout);
-            } catch (Exception $e) {
-                log::add(__CLASS__, 'error', "[{$eqLogicName}] >>>> SSH2 Exception :: " . $e->getMessage());
-                throw $e;
-            }
-
-            try {
-                if (!$ssh2->login($username, $keyOrpassword)) {
-                    log::add(__CLASS__, 'error', "[{$eqLogicName}] >>>> SSH2 Login failed for {$username}@{$host}:{$port}");
-                    throw new RuntimeException("SSH2 Login failed for {$username}@{$host}:{$port}; please check username and password or ssh key.");
-                }
-            } catch (RuntimeException $ex) {
-                log::add(__CLASS__, 'error', '[' . $eqLogicName . '] SSH2 Login Exception :: ' . $ex->getMessage());
-                throw $ex;
-            } catch (\Throwable $th) {
-                log::add(__CLASS__, 'error', "[{$eqLogicName}] SSH2 General Exception :: " . $th->getMessage());
-                throw $th;
-            }
-            log::add(__CLASS__, 'debug', "[{$eqLogicName}] >>>> SSH2 :: Connected and authenticated");
-            sshmanager::$_ssh2_client[$eqLogicID] = $ssh2;
-
-        } else {
-            // log::add(__CLASS__, 'debug', "[" . $eqLogicName . "] >>>> Existing SSH2 client (pid: {$pid}) for eqLogic {$eqLogicID}");
-        }
-        return sshmanager::$_ssh2_client[$eqLogicID];
-    }
-
-    private function internalCheckSFTPConnection() {
+        $client = null;
         try {
-            $sftp = $this->getSFTPClient();
-            return $sftp->isConnected() && $sftp->isAuthenticated();
-        } catch (RuntimeException $ex) {
-            // log::add(__CLASS__, 'error', "[{$this->getName()}] SFTP CheckConnection Exception :: {$ex->getMessage()}");
-            return false;
-        } catch (\Throwable $th) {
-            log::add(__CLASS__, 'error', "[{$this->getName()}] SFTP General CheckConnection Exception :: " . $th->getMessage());
-            return false;
+            $client = $sftp ? new SFTP($host, $port, $timeout) : new SSH2($host, $port, $timeout);
+            $authenticated = $client->login($username, $credential);
+        } catch (\RuntimeException $e) {
+            $exception = $this->failure(sshmanager_connectionException::class, 'error', sprintf(__('Connexion impossible à %s:%d : %s', __FILE__), $host, $port, $e->getMessage()), client: $client, previous: $e);
+            self::closeQuietly($client);
+            throw $exception;
         }
+        if (!$authenticated) {
+            $exception = $this->failure(sshmanager_authenticationException::class, 'error', sprintf(__("Authentification refusée pour %s@%s:%d : vérifier l'identifiant, le mot de passe ou la clé SSH", __FILE__), $username, $host, $port), client: $client);
+            self::closeQuietly($client);
+            throw $exception;
+        }
+        $client->enableQuietMode();
+        log::add(__CLASS__, 'debug', $this->logPrefix() . "{$protocol} connected and authenticated");
+        return $client;
     }
 
-    private function internalCheckSSHConnection() {
+    private static function closeQuietly(?SSH2 $client): void {
+        if ($client === null) {
+            return;
+        }
         try {
-            $ssh2 = $this->getSSH2Client();
-            return $ssh2->isConnected() && $ssh2->isAuthenticated();
-        } catch (RuntimeException $ex) {
-            // log::add(__CLASS__, 'error', "[{$this->getName()}] SSH2 CheckConnection Exception :: {$ex->getMessage()}");
-            return false;
-        } catch (\Throwable $th) {
-            log::add(__CLASS__, 'error', "[{$this->getName()}] SSH2 General CheckConnection Exception :: " . $th->getMessage());
-            return false;
+            $client->disconnect();
+        } catch (\Throwable $e) {
+            // Connexion déjà coupée : rien à fermer.
         }
     }
 
     /**
-     * Close SSH and SFTP connections for this equipment
-     *
-     * @return bool - true if at least one connection was closed
+     * Ferme et oublie la connexion en cache d'un hôte.
      */
-    private function internalCloseConnection() {
-        $eqLogicID = $this->getId();
-        $eqLogicName = $this->getName();
-        $closed = false;
-        
-        // Close SSH2 connection
-        if (isset(self::$_ssh2_client[$eqLogicID])) {
-            try {
-                self::$_ssh2_client[$eqLogicID]->disconnect();
-                unset(self::$_ssh2_client[$eqLogicID]);
-                log::add(__CLASS__, 'debug', "[{$eqLogicName}] SSH2 connection closed");
-                $closed = true;
-            } catch (Exception $e) {
-                log::add(__CLASS__, 'error', "[{$eqLogicName}] Error closing SSH2 connection :: {$e->getMessage()}");
-            }
+    private static function disconnectClient(int $eqLogicId, bool $sftp): void {
+        $client = $sftp ? (self::$sftpClients[$eqLogicId] ?? null) : (self::$sshClients[$eqLogicId] ?? null);
+        if ($sftp) {
+            unset(self::$sftpClients[$eqLogicId]);
+        } else {
+            unset(self::$sshClients[$eqLogicId]);
         }
-        
-        // Close SFTP connection
-        if (isset(self::$_sftp_client[$eqLogicID])) {
-            try {
-                self::$_sftp_client[$eqLogicID]->disconnect();
-                unset(self::$_sftp_client[$eqLogicID]);
-                log::add(__CLASS__, 'debug', "[{$eqLogicName}] SFTP connection closed");
-                $closed = true;
-            } catch (Exception $e) {
-                log::add(__CLASS__, 'error', "[{$eqLogicName}] Error closing SFTP connection :: {$e->getMessage()}");
-            }
-        }
-        
-        if (!$closed) {
-            log::add(__CLASS__, 'debug', "[{$eqLogicName}] No active connection to close");
-        }
-        
-        return $closed;
+        self::closeQuietly($client);
     }
 
-    private function internalExecuteCmd(string $command, $cmdName = '') {
-        try {
-            $ssh2 = $this->getSSH2Client();
-        } catch (RuntimeException $ex) {
-            log::add(__CLASS__, 'error', "[{$this->getName()}] ExecCmd RunTimeEx :: {$ex->getMessage()}");
-            throw new RuntimeException("ExecCmd RunTimeEx :: {$ex->getMessage()}");
-        } catch (\Throwable $th) {
-            log::add(__CLASS__, 'error', "[{$this->getName()}] ExecCmd General Exception :: " . $th->getMessage());
-            throw $th;
+    private function internalCloseConnection(): void {
+        $eqLogicId = (int) $this->getId();
+        $opened = isset(self::$sshClients[$eqLogicId]) || isset(self::$sftpClients[$eqLogicId]);
+        self::disconnectClient($eqLogicId, false);
+        self::disconnectClient($eqLogicId, true);
+        if ($opened) {
+            log::add(__CLASS__, 'debug', $this->logPrefix() . 'Connections closed');
         }
-        
-        $result = '';
-        $exNeedReset = false;
+    }
 
+    /**
+     * @param array<string|int, mixed> $commands
+     * @return array<string|int, sshmanager_commandResult>
+     * @throws sshmanager_exception
+     */
+    private function internalExecuteCmds(array $commands, ?int $timeout): array {
+        if ($commands === []) {
+            return [];
+        }
+        if ($timeout !== null && $timeout < 1) {
+            throw $this->failure(sshmanager_configurationException::class, 'warning', sprintf(__('Délai de commande invalide : %d (au moins 1 seconde)', __FILE__), $timeout));
+        }
+        if ($timeout === null) {
+            [, , $timeout] = $this->getConnectionData();
+        }
+
+        $results = [];
+        foreach ($commands as $label => $command) {
+            if (!is_string($command) || trim($command) === '') {
+                log::add(__CLASS__, 'warning', $this->logPrefix($label) . __('Commande rejetée : vide ou qui n\'est pas une chaîne', __FILE__));
+                $results[$label] = new sshmanager_commandResult($label, sshmanager_commandStatus::Rejected, '', '', null, 0.0);
+                continue;
+            }
+            try {
+                $ssh = $this->getClient(false);
+            } catch (sshmanager_exception $e) {
+                // Déjà journalisée : même exception, avec le libellé et les résultats du lot.
+                throw new ($e::class)($e->getMessage(), $e->getHostId(), $e->getHostName(), $label, $results, $e->getDebugLog(), $e->getPrevious());
+            }
+            $results[$label] = $this->internalExecuteCmd($ssh, $label, $command, $timeout, $results);
+        }
+        return $results;
+    }
+
+    /**
+     * Exécute une commande sur une connexion ouverte. Après un délai dépassé ou une connexion perdue, la connexion
+     * est fermée : la commande suivante en ouvre une nouvelle.
+     *
+     * @param array<string|int, sshmanager_commandResult> $results résultats déjà obtenus du lot, pour une exception
+     * @throws sshmanager_connectionException erreur de protocole : connexion dans un état inconnu
+     */
+    private function internalExecuteCmd(SSH2 $ssh, string|int $label, string $command, int $timeout, array $results): sshmanager_commandResult {
+        log::add(__CLASS__, 'debug', $this->logPrefix($label) . 'Cmd :: ' . self::oneLine($command));
+
+        $status = sshmanager_commandStatus::Completed;
+        $exitStatus = null;
+        $output = '';
+        $start = microtime(true);
+        $ssh->setTimeout($timeout);
         try {
-            $result = $ssh2->exec($command);
-
-            if (!$ssh2->isConnected()) {
-                log::add(__CLASS__, 'debug', '[' . $this->getName() . '] ' . (!empty($cmdName) ? $cmdName : 'Cmd') . ' :: ' . str_replace("\r\n", "\\r\\n", $command));
-                log::add(__CLASS__, 'error', '[' . $this->getName() . '] ' . (!empty($cmdName) ? $cmdName : 'Cmd') . ' :: Disconnected');
-                $result = '';
-                $ssh2->disconnect();
-                return $result;
-            }
-
-            if ($ssh2->isTimeout()) {
-                log::add(__CLASS__, 'debug', '[' . $this->getName() . '] ' . (!empty($cmdName) ? $cmdName : 'Cmd') . ' :: ' . str_replace("\r\n", "\\r\\n", $command));
-                log::add(__CLASS__, 'error', '[' . $this->getName() . '] ' . (!empty($cmdName) ? $cmdName : 'Cmd') . ' :: Timeout');
-                $result = '';
-                $exNeedReset = true;
-                return $result;
-            }
-            
-            // TODO ATTENTION, une variable qui renvoie 0 est considérée comme vide.
-
-            if (!empty($result)) {
-                $result = trim($result);
-                $resultOneLine = str_replace(["\r\n", "\r", "\n"], '\\n', $result);
-                log::add(__CLASS__, 'debug', '[' . $this->getName() . '] ' . (!empty($cmdName) ? $cmdName : 'Cmd') . ' :: ' . str_replace("\r\n", "\\r\\n", $command));
-                log::add(__CLASS__, 'debug', '[' . $this->getName() . '] ' . (!empty($cmdName) ? $cmdName : 'Cmd') . ' Result :: ' . $resultOneLine);
+            $output = (string) $ssh->exec($command);
+            if ($ssh->isTimeout()) {
+                $status = sshmanager_commandStatus::TimedOut;
             } else {
-                log::add(__CLASS__, 'debug', '[' . $this->getName() . '] ' . (!empty($cmdName) ? $cmdName : 'Cmd') . ' :: ' . str_replace("\r\n", "\\r\\n", $command));
-                log::add(__CLASS__, 'debug', '[' . $this->getName() . '] ' . (!empty($cmdName) ? $cmdName : 'Cmd') . ' :: Empty Result');
+                $exitStatus = $ssh->getExitStatus();
             }
-        } catch (RuntimeException $ex) {
-            log::add(__CLASS__, 'debug', '[' . $this->getName() . '] ' . (!empty($cmdName) ? $cmdName : 'Cmd') . ' :: ' . str_replace("\r\n", "\\r\\n", $command));
-            log::add(__CLASS__, 'error', '[' . $this->getName() . '] ' . (!empty($cmdName) ? $cmdName : 'Cmd') . ' RunTimeEx :: ' . $ex->getMessage());
-            
-            log::add(__CLASS__, 'debug', '['. $this->getName() .'] ' . (!empty($cmdName) ? $cmdName : 'Cmd') . ' RuntimeEx LastError :: ' . $ssh2->getLastError());
-			log::add(__CLASS__, 'debug', '['. $this->getName() .'] ' . (!empty($cmdName) ? $cmdName : 'Cmd') . ' RuntimeEx Logs ::' . "\r\n" . $ssh2->getLog());
-            
-            $exNeedReset = true;
-            throw new SSHException($ex->getMessage(), $ssh2->getLastError(), $ssh2->getLog());
-
-        } catch (\Throwable $th) {
-            log::add(__CLASS__, 'debug', '[' . $this->getName() . '] ' . (!empty($cmdName) ? $cmdName : 'Cmd') . ' :: ' . str_replace("\r\n", "\\r\\n", $command));
-            log::add(__CLASS__, 'error', '[' . $this->getName() . '] ' . (!empty($cmdName) ? $cmdName : 'Cmd') . ' Exception :: ' . $th->getMessage());
-            
-            $exNeedReset = true;
-            throw $th;
-        } finally {
-            if ($exNeedReset) {
-                try {
-                    $ssh2->reset();
-                    
-                    log::add(__CLASS__, 'debug', '[' . $this->getName() . '] ' . (!empty($cmdName) ? $cmdName : 'Cmd') . ' :: Reset Connection');
-                } catch (Exception $ex) {
-                    log::add(__CLASS__, 'error', '[' . $this->getName() . '] ' . (!empty($cmdName) ? $cmdName : 'Cmd') . ' Reset Exception :: ' . $ex->getMessage());
-                }
-            }
+        } catch (SSHChannelExitSignalException $e) {
+            // Commande arrêtée par un signal : terminée, sans code de retour.
+            $output = $e->partialOutput ?? '';
+            log::add(__CLASS__, 'debug', $this->logPrefix($label) . 'Cmd stopped by signal :: ' . $e->signalName);
+        } catch (ConnectionClosedException $e) {
+            $status = sshmanager_commandStatus::ConnectionLost;
+        } catch (\RuntimeException $e) {
+            $exception = $this->failure(sshmanager_connectionException::class, 'error', sprintf(__('Erreur de connexion pendant la commande : %s', __FILE__), $e->getMessage()), $label, $results, $ssh, $e);
+            self::disconnectClient((int) $this->getId(), false);
+            throw $exception;
         }
-        return $result;
+        $duration = microtime(true) - $start;
+        $errorOutput = $ssh->getStdError();
+
+        if ($status !== sshmanager_commandStatus::Completed) {
+            self::disconnectClient((int) $this->getId(), false);
+        }
+        if (substr($output, -2) === "\r\n") {
+            $output = substr($output, 0, -2);
+        } elseif (substr($output, -1) === "\n") {
+            $output = substr($output, 0, -1);
+        }
+
+        $summary = sprintf('status %s, exit %s, %.3f s', $status->value, $exitStatus ?? '-', $duration);
+        log::add(__CLASS__, 'debug', $this->logPrefix($label) . 'Cmd Result (' . $summary . ') :: ' . self::oneLine($output));
+        if ($errorOutput !== '') {
+            log::add(__CLASS__, 'debug', $this->logPrefix($label) . 'Cmd Error output :: ' . self::oneLine($errorOutput));
+        }
+        if ($status === sshmanager_commandStatus::TimedOut) {
+            log::add(__CLASS__, 'warning', $this->logPrefix($label) . sprintf(__('Délai de %d s dépassé : commande abandonnée', __FILE__), $timeout));
+        } elseif ($status === sshmanager_commandStatus::ConnectionLost) {
+            log::add(__CLASS__, 'warning', $this->logPrefix($label) . __('Connexion perdue pendant la commande', __FILE__));
+        }
+
+        return new sshmanager_commandResult($label, $status, $output, $errorOutput, $exitStatus, $duration);
+    }
+
+    private static function oneLine(string $text): string {
+        return str_replace(["\r\n", "\r", "\n"], '\n', $text);
+    }
+
+    /**
+     * @throws sshmanager_exception
+     */
+    private function internalUploadFile(string $localFile, string $remoteFile, bool $resume): void {
+        if (!is_file($localFile) || !is_readable($localFile)) {
+            throw $this->failure(sshmanager_fileTransferException::class, 'warning', sprintf(__('Fichier local introuvable ou illisible : %s', __FILE__), $localFile), 'uploadFile');
+        }
+        $sftp = $this->getSftpClient('uploadFile');
+        log::add(__CLASS__, 'debug', $this->logPrefix('uploadFile') . "{$localFile} -> {$remoteFile}" . ($resume ? ' (resume)' : ''));
+        try {
+            $sftp->put($remoteFile, $localFile, SFTP::SOURCE_LOCAL_FILE | ($resume ? SFTP::RESUME : 0));
+        } catch (\RuntimeException $e) {
+            throw $this->transferFailure('uploadFile', sprintf(__('Envoi de %s vers %s impossible : %s', __FILE__), $localFile, $remoteFile, $e->getMessage()), $sftp, $e);
+        }
+    }
+
+    /**
+     * @throws sshmanager_exception
+     */
+    private function internalReadFile(string $remoteFile): string {
+        $sftp = $this->getSftpClient('readFile');
+        log::add(__CLASS__, 'debug', $this->logPrefix('readFile') . $remoteFile);
+        try {
+            return (string) $sftp->get($remoteFile);
+        } catch (\RuntimeException $e) {
+            throw $this->transferFailure('readFile', sprintf(__('Lecture de %s impossible : %s', __FILE__), $remoteFile, $e->getMessage()), $sftp, $e);
+        }
+    }
+
+    /**
+     * @throws sshmanager_exception
+     */
+    private function internalDownloadFile(string $remoteFile, string $localFile): void {
+        $sftp = $this->getSftpClient('downloadFile');
+        log::add(__CLASS__, 'debug', $this->logPrefix('downloadFile') . "{$remoteFile} -> {$localFile}");
+        try {
+            $sftp->get($remoteFile, $localFile);
+        } catch (\RuntimeException $e) {
+            throw $this->transferFailure('downloadFile', sprintf(__('Copie de %s vers %s impossible : %s', __FILE__), $remoteFile, $localFile, $e->getMessage()), $sftp, $e);
+        }
+    }
+
+    /**
+     * Connexion SFTP de l'hôte ; une exception porte le libellé de l'opération.
+     *
+     * @throws sshmanager_exception
+     */
+    private function getSftpClient(string $operation): SFTP {
+        try {
+            $client = $this->getClient(true);
+        } catch (sshmanager_exception $e) {
+            throw new ($e::class)($e->getMessage(), $e->getHostId(), $e->getHostName(), $operation, [], $e->getDebugLog(), $e->getPrevious());
+        }
+        /** @var SFTP $client */
+        return $client;
+    }
+
+    /**
+     * Échec d'un transfert : fichier absent ou droits insuffisants (demande à revoir), sinon panne ; une connexion
+     * coupée ou dans un état inconnu est fermée.
+     */
+    private function transferFailure(string $operation, string $message, SFTP $sftp, \RuntimeException $previous): sshmanager_exception {
+        $exception = $this->failure(sshmanager_fileTransferException::class, $previous instanceof FileSystemException ? 'warning' : 'error', $message, $operation, [], $sftp, $previous);
+        if (!($previous instanceof FileSystemException) || !$sftp->isConnected()) {
+            self::disconnectClient((int) $this->getId(), true);
+        }
+        return $exception;
     }
 
     public function preInsert() {
@@ -812,37 +710,55 @@ class sshmanager extends eqLogic {
         }
     }
 
-    public function refreshAllInfo() {
-        // Check if there are commands to refresh before opening SSH connection
-        $cmdsToRefresh = [];
+    /**
+     * Rafraîchit les commandes info en rafraîchissement automatique.
+     */
+    public function refreshAllInfo(): void {
+        $cmds = [];
         foreach ($this->getCmd('info') as $cmd) {
             /** @var sshmanagerCmd $cmd */
             if ($cmd->getConfiguration('autorefresh', 1) == 1) {
-                $cmdsToRefresh[] = $cmd;
+                $cmds[] = $cmd;
             }
         }
-        
-        if (count($cmdsToRefresh) == 0) {
-            log::add(__CLASS__, 'debug', '[' . $this->getName() . '][RefreshAllInfo] No commands to refresh');
+        if ($cmds === []) {
+            log::add(__CLASS__, 'debug', $this->logPrefix('RefreshAllInfo') . 'No commands to refresh');
             return;
         }
-        
-        $isConnected = $this->internalCheckSSHConnection();
-        if (!$isConnected) {
-            log::add(__CLASS__, 'error', '[' . $this->getName() . '][RefreshAllInfo] SSH Connection :: KO');
-            return;
-        }
-        
-        foreach ($cmdsToRefresh as $cmd) {
-            try {
-                $cmd->refreshInfo();
-            } catch (Exception $exc) {
-                log::add(__CLASS__, 'error', sprintf(__("%s refreshAllInfo Exception :: %s", __FILE__), $cmd->getHumanName(), $exc->getMessage()));
+        $this->refreshInfoCmds($cmds);
+    }
+
+    /**
+     * Rafraîchit des commandes info de l'hôte en un seul lot, puis ferme la connexion. Une valeur n'est publiée
+     * que si sa commande se termine avec le code de retour 0 ; un échec est journalisé, pas levé.
+     *
+     * @param sshmanagerCmd[] $cmds
+     */
+    public function refreshInfoCmds(array $cmds): void {
+        /** @var array<string|int, sshmanagerCmd> $cmdsByName */
+        $cmdsByName = [];
+        $commands = [];
+        foreach ($cmds as $cmd) {
+            if ($cmd->getType() != 'info' || trim((string) $cmd->getConfiguration('ssh-command')) === '') {
+                log::add(__CLASS__, 'warning', $this->logPrefix($cmd->getName()) . __("Rafraîchissement impossible : commande qui n'est pas de type info ou sans commande SSH", __FILE__));
+                continue;
             }
+            $cmdsByName[$cmd->getName()] = $cmd;
+            $commands[$cmd->getName()] = $cmd->getConfiguration('ssh-command');
         }
-        
-        // Close connection after refreshing all commands
-        $this->internalCloseConnection();
+
+        try {
+            $results = $this->internalExecuteCmds($commands, null);
+        } catch (sshmanager_exception $e) {
+            // Déjà journalisée ; les commandes déjà exécutées sont publiées.
+            $results = $e->getResults();
+        } finally {
+            $this->internalCloseConnection();
+        }
+
+        foreach ($results as $name => $result) {
+            $cmdsByName[$name]->publishResult($result);
+        }
     }
 
     public static function cronCmd($_options) {
@@ -850,7 +766,7 @@ class sshmanager extends eqLogic {
         if (is_object($cmd)) {
             try {
                 $cmd->execute();
-            } catch (Exception $exc) {
+            } catch (\Throwable $exc) {
                 log::add(__CLASS__, 'error', sprintf(__("%s cronCmd :: %s", __FILE__), $cmd->getHumanName(), $exc->getMessage()));
             }
         }
@@ -862,7 +778,7 @@ class sshmanager extends eqLogic {
             try {
                 /** @var sshmanager $eqLogic */
                 $eqLogic->refreshAllInfo();
-            } catch (Exception $exc) {
+            } catch (\Throwable $exc) {
                 log::add(__CLASS__, 'error', sprintf(__("[%s] cronEqLogic Exception :: %s", __FILE__), $eqLogic->getName(), $exc->getMessage()));
             }
         }
@@ -995,6 +911,8 @@ enum sshmanager_commandStatus: string {
     case TimedOut = 'timedOut';
     /** La connexion a été perdue pendant la commande. */
     case ConnectionLost = 'connectionLost';
+    /** La commande n'a pas été exécutée : vide, ou qui n'est pas une chaîne. */
+    case Rejected = 'rejected';
 }
 
 /**
@@ -1031,12 +949,49 @@ class sshmanagerCmd extends cmd {
         return ($this->getLogicalId() == 'refresh');
     }
 
-    public function refreshInfo() {
-        if ($this->getType() != 'info' || trim($this->getConfiguration('ssh-command')) == '') {
-            log::add(get_class($this->getEqLogic()), 'warning', '[' . $this->getEqLogic()->getName() . '][' . $this->getName() . '] Refresh :: Type not info or Command empty');
+    /**
+     * Rafraîchit la valeur de cette commande info (voir sshmanager::refreshInfoCmds).
+     */
+    public function refreshInfo(): void {
+        /** @var sshmanager $eqLogic */
+        $eqLogic = $this->getEqLogic();
+        $eqLogic->refreshInfoCmds([$this]);
+    }
+
+    /**
+     * Publie la sortie d'une commande info si elle s'est terminée avec le code de retour 0 ; sinon, la valeur
+     * n'est pas mise à jour et l'échec est journalisé.
+     */
+    public function publishResult(sshmanager_commandResult $result): void {
+        if ($result->isSuccess()) {
+            $this->getEqLogic()->checkAndUpdateCmd($this, trim($result->output));
             return;
         }
-        $this->getEqLogic()->checkAndUpdateCmd($this, $this->execute());
+        log::add('sshmanager', 'warning', '[' . $this->getEqLogic()->getName() . '][' . $this->getName() . '] ' . self::failureDescription($result) . ' : ' . __('valeur non mise à jour', __FILE__));
+    }
+
+    /**
+     * Description d'une commande qui ne s'est pas terminée avec le code de retour 0.
+     */
+    private static function failureDescription(sshmanager_commandResult $result): string {
+        switch ($result->status) {
+            case sshmanager_commandStatus::TimedOut:
+                return __('Délai dépassé', __FILE__);
+            case sshmanager_commandStatus::ConnectionLost:
+                return __('Connexion perdue pendant la commande', __FILE__);
+            case sshmanager_commandStatus::Rejected:
+                return __('Commande rejetée', __FILE__);
+        }
+        if ($result->exitStatus === null) {
+            $description = __('Commande terminée sans code de retour', __FILE__);
+        } else {
+            $description = sprintf(__('Commande terminée avec le code de retour %d', __FILE__), $result->exitStatus);
+        }
+        $errorOutput = trim($result->errorOutput);
+        if ($errorOutput !== '') {
+            $description .= ' (' . mb_substr(str_replace(["\r\n", "\r", "\n"], ' ', $errorOutput), 0, 200) . ')';
+        }
+        return $description;
     }
 
     public function preSave() {
@@ -1129,7 +1084,6 @@ class sshmanagerCmd extends cmd {
         }
 
         $command = $this->getConfiguration('ssh-command');
-        $cmd_name = $this->getName();
 
         if ($_options != null) {
             if ($this->getType() == 'action') {
@@ -1154,9 +1108,13 @@ class sshmanagerCmd extends cmd {
                 }
             }
         }
-        $result = sshmanager::executeCmds($this->getEqLogic_id(), $command, $cmd_name);
+        $name = $this->getName();
+        $result = sshmanager::executeCmds((int) $this->getEqLogic_id(), [$name => $command])[$name];
+        if (!$result->isSuccess()) {
+            throw new Exception(self::failureDescription($result));
+        }
         if ($this->getType() == 'info') {
-            return $result; //TODO: what to do with '\n' in result?
+            return trim($result->output);
         }
         return true;
     }

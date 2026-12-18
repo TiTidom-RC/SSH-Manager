@@ -7,9 +7,8 @@ use SshManager\Tests\Support\SshManagerTestCase;
 use SshManager\Tests\Support\SshTestEnv;
 
 /**
- * Caractérisation (v1.2.6, phpseclib 3) : envoi et réception de fichiers par SFTP.
- * Les échecs sont rendus par false ; phpseclib 4 (put() sans retour, exceptions) et le contrat changeront
- * ce comportement.
+ * Envoi et réception de fichiers par SFTP. Un fichier absent est une exception de transfert, journalisée en
+ * warning (demande à revoir) ; la connexion SFTP reste utilisable.
  */
 final class SftpTest extends SshManagerTestCase {
     private \sshmanager $host;
@@ -27,7 +26,7 @@ final class SftpTest extends SshManagerTestCase {
 
     protected function tearDown(): void {
         if (isset($this->host)) {
-            \sshmanager::executeCmds($this->host->getId(), 'rm -f ' . escapeshellarg($this->remote));
+            $this->runCommand($this->host, 'rm -f ' . escapeshellarg($this->remote));
         }
         if (isset($this->local)) {
             foreach (glob($this->local . '*') ?: [] as $file) {
@@ -37,41 +36,68 @@ final class SftpTest extends SshManagerTestCase {
         parent::tearDown();
     }
 
-    public function testSendFileWritesRemoteFile(): void {
+    private function remoteContent(): string {
+        return $this->runCommand($this->host, 'cat ' . escapeshellarg($this->remote))->output;
+    }
+
+    public function testUploadFileWritesRemoteFile(): void {
         file_put_contents($this->local, "contenu envoyé\n");
 
-        $this->assertTrue(\sshmanager::sendFile($this->host->getId(), $this->local, $this->remote));
-        $this->assertSame('contenu envoyé', \sshmanager::executeCmds($this->host->getId(), 'cat ' . escapeshellarg($this->remote)));
+        \sshmanager::uploadFile($this->host->getId(), $this->local, $this->remote);
+
+        $this->assertSame('contenu envoyé', $this->remoteContent());
     }
 
-    public function testSendFileResumesPartialUpload(): void {
+    public function testUploadFileResumesPartialUpload(): void {
         file_put_contents($this->local . '-debut', 'Hello');
         file_put_contents($this->local, 'Hello World');
-        \sshmanager::sendFile($this->host->getId(), $this->local . '-debut', $this->remote);
+        \sshmanager::uploadFile($this->host->getId(), $this->local . '-debut', $this->remote);
 
-        $this->assertTrue(\sshmanager::sendFile($this->host->getId(), $this->local, $this->remote, true));
-        $this->assertSame('Hello World', \sshmanager::executeCmds($this->host->getId(), 'cat ' . escapeshellarg($this->remote)));
+        \sshmanager::uploadFile($this->host->getId(), $this->local, $this->remote, true);
+
+        $this->assertSame('Hello World', $this->remoteContent());
     }
 
-    public function testSendFileWithMissingLocalFileFails(): void {
-        $this->assertFalse(\sshmanager::sendFile($this->host->getId(), $this->local . '-absent', $this->remote));
-        $this->assertSame(
-            ['[' . $this->host->getName() . '] SFTP Local file not found :: ' . $this->local . '-absent'],
-            $this->logMessages('sshmanager', 'error')
-        );
+    public function testUploadFileWithMissingLocalFileIsRejected(): void {
+        $message = 'Fichier local introuvable ou illisible : ' . $this->local . '-absent';
+
+        try {
+            \sshmanager::uploadFile($this->host->getId(), $this->local . '-absent', $this->remote);
+            $this->fail('sshmanager_fileTransferException attendue');
+        } catch (\sshmanager_fileTransferException $exception) {
+            $this->assertSame($message, $exception->getMessage());
+            $this->assertSame('uploadFile', $exception->getLabel());
+        }
+        $this->assertSame(['[' . $this->host->getName() . '][uploadFile] ' . $message], $this->logMessages('sshmanager', 'warning'));
     }
 
-    public function testGetFileReturnsContentOrWritesLocalFile(): void {
-        \sshmanager::executeCmds($this->host->getId(), 'printf "contenu reçu" > ' . escapeshellarg($this->remote));
+    public function testReadAndDownloadFile(): void {
+        $this->runCommand($this->host, 'printf "contenu reçu" > ' . escapeshellarg($this->remote));
 
-        $this->assertSame('contenu reçu', \sshmanager::getFile($this->host->getId(), $this->remote));
-        $this->assertTrue(\sshmanager::getFile($this->host->getId(), $this->remote, $this->local));
+        $this->assertSame('contenu reçu', \sshmanager::readFile($this->host->getId(), $this->remote));
+        \sshmanager::downloadFile($this->host->getId(), $this->remote, $this->local);
         $this->assertSame('contenu reçu', file_get_contents($this->local));
     }
 
-    public function testGetFileWithMissingRemoteFileFailsSilently(): void {
-        $this->assertFalse(\sshmanager::getFile($this->host->getId(), $this->remote . '-absent'));
-        $this->assertFalse(\sshmanager::getFile($this->host->getId(), $this->remote . '-absent', $this->local));
+    public function testMissingRemoteFileIsATransferFailureAndTheConnectionStaysUsable(): void {
+        $this->runCommand($this->host, 'printf "present" > ' . escapeshellarg($this->remote));
+
+        foreach (['readFile', 'downloadFile'] as $operation) {
+            try {
+                if ($operation === 'readFile') {
+                    \sshmanager::readFile($this->host->getId(), $this->remote . '-absent');
+                } else {
+                    \sshmanager::downloadFile($this->host->getId(), $this->remote . '-absent', $this->local);
+                }
+                $this->fail('sshmanager_fileTransferException attendue : ' . $operation);
+            } catch (\sshmanager_fileTransferException $exception) {
+                $this->assertSame($operation, $exception->getLabel());
+                $this->assertStringContainsString($this->remote . '-absent', $exception->getMessage());
+            }
+        }
+        $this->assertCount(2, $this->logMessages('sshmanager', 'warning'));
         $this->assertSame([], $this->logMessages('sshmanager', 'error'));
+        $this->assertSame('present', \sshmanager::readFile($this->host->getId(), $this->remote));
+        $this->assertCount(1, $this->logMessagesContaining('Opening SFTP connection', 'sshmanager', 'debug'));
     }
 }

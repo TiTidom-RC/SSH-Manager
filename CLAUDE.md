@@ -8,7 +8,7 @@
 - **Historique avant correction** : avant de corriger un comportement qui semble faux, vérifier dans l'historique (commits, changelog, doc) s'il s'agit d'un choix. Un choix ne se change qu'après discussion.
 - **Un point à la fois** : chaque correctif est traité, vérifié et commité séparément, sans mélanger plusieurs sujets dans un même lot.
 - **Paquet installé** : Jeedom installe le plugin depuis l'archive GitHub (`zipball`), qui applique les `export-ignore` de `.gitattributes`. Tout fichier ou dossier de développement ajouté à la racine (outillage, tests, consignes) y est déclaré `export-ignore`.
-- **Plugins clients** : SSH Manager sert aussi d'API à d'autres plugins (Monitoring en premier). Toute modification d'une méthode publique (`executeCmds`, `checkSSHConnection`, `closeConnection`…) préserve leur fonctionnement.
+- **Plugins clients** : d'autres plugins (Monitoring en premier) appellent les méthodes publiques de SSH Manager (`executeCmds`, `checkConnection`, `closeConnection`…), repérées par `sshmanager::VERSION`. Toute modification de ces méthodes préserve leur fonctionnement ; un changement incompatible n'arrive qu'avec une version majeure, et fait passer `VERSION` à la valeur suivante.
 
 ## Workflow Git
 

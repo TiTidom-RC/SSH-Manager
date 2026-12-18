@@ -16,16 +16,35 @@ final class BootstrapTest extends SshManagerTestCase {
     }
 
     public function testUnknownHostIdIsRejected(): void {
-        $this->expectException(\Exception::class);
-        $this->expectExceptionMessage('Invalid Host Id');
+        try {
+            \sshmanager::executeCmds(999, ['true']);
+            $this->fail('sshmanager_configurationException attendue');
+        } catch (\sshmanager_configurationException $exception) {
+            $this->assertSame('Hôte SSH Manager introuvable (ID 999)', $exception->getMessage());
+            $this->assertNull($exception->getHostId());
+        }
+        $this->assertSame(['Hôte SSH Manager introuvable (ID 999)'], $this->logMessages('sshmanager', 'warning'));
+    }
 
-        \sshmanager::executeCmds(999, 'true');
+    public function testEquipmentOfAnotherPluginIsRejected(): void {
+        $other = new \eqLogic();
+        $other->setName('autre plugin');
+        $other->setEqType_name('Monitoring');
+        $other->save();
+
+        $this->expectException(\sshmanager_configurationException::class);
+
+        \sshmanager::checkConnection($other->getId());
     }
 
     public function testHostWithoutAddressFailsAndIsLogged(): void {
         $host = HostFactory::host([\sshmanager::CONFIG_USERNAME => 'personne']);
 
-        $this->assertFalse(\sshmanager::checkSSHConnection($host->getId()));
-        $this->assertContains('[hôte de test] Host name or IP not defined', $this->logMessages('sshmanager', 'error'));
+        $this->expectException(\sshmanager_configurationException::class);
+        try {
+            \sshmanager::checkConnection($host->getId());
+        } finally {
+            $this->assertContains("[hôte de test] Adresse IP ou nom d'hôte non configuré", $this->logMessages('sshmanager', 'warning'));
+        }
     }
 }

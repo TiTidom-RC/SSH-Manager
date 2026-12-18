@@ -7,8 +7,8 @@ use SshManager\Tests\Support\SshManagerTestCase;
 use SshManager\Tests\Support\SshTestEnv;
 
 /**
- * Caractérisation (v1.2.6, phpseclib 3) : ouverture, réutilisation et fermeture des connexions SSH.
- * Les échecs de connexion sont rendus par false : le contrat (exceptions typées) les changera.
+ * Ouverture, réutilisation et fermeture des connexions SSH ; échecs de connexion et d'authentification
+ * rendus par une exception typée, journalisée une fois en error.
  */
 final class ConnectionTest extends SshManagerTestCase {
     protected function setUp(): void {
@@ -16,44 +16,57 @@ final class ConnectionTest extends SshManagerTestCase {
         $this->requireSshTarget();
     }
 
-    public function testWrongPasswordFailsWithErrorLogs(): void {
-        $host = HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_PASS'), 'mot-de-passe-faux');
-        $target = SshTestEnv::get('SSH_TEST_USER_PASS') . '@' . SshTestEnv::get('SSH_TEST_HOST') . ':' . SshTestEnv::get('SSH_TEST_PORT');
-
-        $this->assertFalse(\sshmanager::checkSSHConnection($host->getId()));
-        $this->assertSame([
-            '[' . $host->getName() . '] >>>> SSH2 Login failed for ' . $target,
-            '[' . $host->getName() . '] SSH2 Login Exception :: SSH2 Login failed for ' . $target . '; please check username and password or ssh key.',
-        ], $this->logMessages('sshmanager', 'error'));
+    private function openedConnections(\sshmanager $host): int {
+        return count($this->logMessagesContaining('[' . $host->getName() . '] Opening SSH connection', 'sshmanager', 'debug'));
     }
 
-    public function testClosedPortFailsImmediately(): void {
+    public function testWrongPasswordIsAnAuthenticationFailure(): void {
+        $host = HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_PASS'), 'mot-de-passe-faux');
+        $target = SshTestEnv::get('SSH_TEST_USER_PASS') . '@' . SshTestEnv::get('SSH_TEST_HOST') . ':' . SshTestEnv::get('SSH_TEST_PORT');
+        $message = 'Authentification refusée pour ' . $target . " : vérifier l'identifiant, le mot de passe ou la clé SSH";
+
+        try {
+            \sshmanager::checkConnection($host->getId());
+            $this->fail('sshmanager_authenticationException attendue');
+        } catch (\sshmanager_authenticationException $exception) {
+            $this->assertSame($message, $exception->getMessage());
+            $this->assertNotSame('', $exception->getDebugLog());
+        }
+        $this->assertSame(['[' . $host->getName() . '] ' . $message], $this->logMessages('sshmanager', 'error'));
+    }
+
+    public function testClosedPortIsAConnectionFailureWithoutDelay(): void {
         $host = HostFactory::passwordHost('sshm-pass', 'inutile', [\sshmanager::CONFIG_PORT => '2299']);
 
         $start = microtime(true);
-        $this->assertFalse(\sshmanager::checkSSHConnection($host->getId()));
+        try {
+            \sshmanager::checkConnection($host->getId());
+            $this->fail('sshmanager_connectionException attendue');
+        } catch (\sshmanager_connectionException $exception) {
+            $this->assertStringStartsWith('Connexion impossible à 127.0.0.1:2299 : ', $exception->getMessage());
+            $this->assertStringContainsString('Connection refused', $exception->getMessage());
+            $this->assertInstanceOf(\RuntimeException::class, $exception->getPrevious());
+        }
         $this->assertLessThan(1.0, microtime(true) - $start);
-        $this->assertSame(
-            ['[' . $host->getName() . '] SSH2 Login Exception :: Cannot connect to 127.0.0.1:2299. Error 111. Connection refused'],
-            $this->logMessages('sshmanager', 'error')
-        );
+        $this->assertCount(1, $this->logMessages('sshmanager', 'error'));
     }
 
-    public function testConnectionIsReusedBetweenCommands(): void {
+    public function testConnectionIsReusedBetweenCalls(): void {
         $host = HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_PASS'), SshTestEnv::get('SSH_TEST_PASSWORD_PASS'));
 
-        $this->assertSame('un', \sshmanager::executeCmds($host->getId(), 'echo un'));
-        $this->assertSame('deux', \sshmanager::executeCmds($host->getId(), 'echo deux'));
-        $created = array_filter($this->logMessages('sshmanager', 'debug'), fn (string $message) => strpos($message, 'Creating SSH2 client') !== false);
-        $this->assertCount(1, $created);
+        $this->assertSame('un', $this->runCommand($host, 'echo un')->output);
+        $this->assertSame('deux', $this->runCommand($host, 'echo deux')->output);
+        $this->assertSame(1, $this->openedConnections($host));
     }
 
-    public function testCloseConnectionReportsWhetherOneWasOpen(): void {
+    public function testClosedConnectionIsReopenedByTheNextCall(): void {
         $host = HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_PASS'), SshTestEnv::get('SSH_TEST_PASSWORD_PASS'));
-        \sshmanager::executeCmds($host->getId(), 'true');
+        $this->runCommand($host, 'true');
 
-        $this->assertTrue(\sshmanager::closeConnection($host->getId()));
-        $this->assertFalse(\sshmanager::closeConnection($host->getId()));
-        $this->assertContains('[' . $host->getName() . '] No active connection to close', $this->logMessages('sshmanager', 'debug'));
+        \sshmanager::closeConnection($host->getId());
+        \sshmanager::closeConnection($host->getId());
+
+        $this->assertSame('apres', $this->runCommand($host, 'echo apres')->output);
+        $this->assertSame(2, $this->openedConnections($host));
     }
 }

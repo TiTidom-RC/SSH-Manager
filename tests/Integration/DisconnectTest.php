@@ -7,10 +7,9 @@ use SshManager\Tests\Support\SshManagerTestCase;
 use SshManager\Tests\Support\SshTestEnv;
 
 /**
- * Caractérisation (v1.2.6, phpseclib 3) : connexion coupée par le serveur pendant une commande.
- * La commande tue son propre processus sshd (kill $PPID), sans droit particulier.
- * La connexion morte reste en cache : toutes les commandes suivantes du même processus échouent
- * (point S2, reconnexion). L'exception reprend le journal phpseclib détaillé (point S1, masquage).
+ * Connexion coupée par le serveur pendant une commande : la commande tue son propre processus sshd
+ * (kill $PPID), sans droit particulier. Son résultat porte l'état « connexion perdue » ; la commande suivante
+ * ouvre une nouvelle connexion (une seule tentative).
  */
 final class DisconnectTest extends SshManagerTestCase {
     private \sshmanager $host;
@@ -21,27 +20,27 @@ final class DisconnectTest extends SshManagerTestCase {
         $this->host = HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_PASS'), SshTestEnv::get('SSH_TEST_PASSWORD_PASS'));
     }
 
-    public function testDisconnectionDuringCommandThrowsSshException(): void {
-        try {
-            \sshmanager::executeCmds($this->host->getId(), 'kill -9 $PPID');
-            $this->fail('SSHException attendue');
-        } catch (\SSHException $exception) {
-            $this->assertSame('Connection closed by server', $exception->getMessage());
-            $this->assertNotSame('', $exception->getLastError());
-            $this->assertNotSame('', $exception->getLog());
-        }
-        $this->assertContains('[' . $this->host->getName() . '] Cmd RunTimeEx :: Connection closed by server', $this->logMessages('sshmanager', 'error'));
+    public function testLostConnectionIsAResultAndTheBatchContinues(): void {
+        $results = \sshmanager::executeCmds($this->host->getId(), [
+            'coupure' => 'kill -9 $PPID',
+            'apres' => 'echo apres',
+        ]);
+
+        $this->assertSame(\sshmanager_commandStatus::ConnectionLost, $results['coupure']->status);
+        $this->assertNull($results['coupure']->exitStatus);
+        $this->assertTrue($results['apres']->isSuccess());
+        $this->assertSame('apres', $results['apres']->output);
+        $this->assertSame(
+            ['[' . $this->host->getName() . '][coupure] Connexion perdue pendant la commande'],
+            $this->logMessages('sshmanager', 'warning')
+        );
+        $this->assertSame([], $this->logMessages('sshmanager', 'error'));
     }
 
-    public function testDeadConnectionStaysCachedAfterDisconnection(): void {
-        try {
-            \sshmanager::executeCmds($this->host->getId(), 'kill -9 $PPID');
-        } catch (\SSHException $exception) {
-        }
-        \JeedomCoreFake::$logs = [];
+    public function testNextCallReconnectsAfterALostConnection(): void {
+        $this->runCommand($this->host, 'kill -9 $PPID');
 
-        $this->assertSame('', \sshmanager::executeCmds($this->host->getId(), 'echo apres'));
-        $this->assertSame(['[' . $this->host->getName() . '] Cmd :: Disconnected'], $this->logMessages('sshmanager', 'error'));
-        $this->assertFalse(\sshmanager::checkSSHConnection($this->host->getId()));
+        \sshmanager::checkConnection($this->host->getId());
+        $this->assertSame('apres', $this->runCommand($this->host, 'echo apres')->output);
     }
 }

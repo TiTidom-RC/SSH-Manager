@@ -8,10 +8,9 @@ use SshManager\Tests\Support\SshManagerTestCase;
 use SshManager\Tests\Support\SshTestEnv;
 
 /**
- * Caractérisation (v1.2.6, phpseclib 3) : authentification par clé, dans les formats qu'un utilisateur colle.
- * La clé PuTTY (.ppk) non chiffrée est acceptée, alors que la FAQ utilisateur la dit non prise en charge :
- * le point « clés PuTTY » de la 2.0 le formalisera.
- * Une phrase de passe fausse ou absente est rendue par false : le contrat (exceptions typées) le changera.
+ * Authentification par clé, dans les formats qu'un utilisateur colle. La clé PuTTY (.ppk) non chiffrée est
+ * acceptée, alors que la FAQ utilisateur la dit non prise en charge : le point « clés PuTTY » de la 2.0 le
+ * formalisera. Une phrase de passe absente ou fausse est une exception d'authentification.
  */
 final class KeyAuthenticationTest extends SshManagerTestCase {
     protected function setUp(): void {
@@ -35,8 +34,8 @@ final class KeyAuthenticationTest extends SshManagerTestCase {
     public function testUnencryptedKeyConnects(string $keyVariable): void {
         $host = HostFactory::keyHost(SshTestEnv::get('SSH_TEST_USER_KEY'), SshTestEnv::get($keyVariable));
 
-        $this->assertTrue(\sshmanager::checkSSHConnection($host->getId()));
-        $this->assertSame(SshTestEnv::get('SSH_TEST_USER_KEY'), \sshmanager::executeCmds($host->getId(), 'id -un'));
+        \sshmanager::checkConnection($host->getId());
+        $this->assertSame(SshTestEnv::get('SSH_TEST_USER_KEY'), $this->runCommand($host, 'id -un')->output);
     }
 
     /**
@@ -53,16 +52,17 @@ final class KeyAuthenticationTest extends SshManagerTestCase {
     public function testEncryptedKeyConnectsWithPassphrase(string $keyVariable): void {
         $host = HostFactory::keyHost(SshTestEnv::get('SSH_TEST_USER_KEYENC'), SshTestEnv::get($keyVariable), SshTestEnv::get('SSH_TEST_PASSPHRASE'));
 
-        $this->assertTrue(\sshmanager::checkSSHConnection($host->getId()));
+        \sshmanager::checkConnection($host->getId());
+        $this->assertSame(SshTestEnv::get('SSH_TEST_USER_KEYENC'), $this->runCommand($host, 'id -un')->output);
     }
 
     /**
-     * @return array<string, array{string}>
+     * @return array<string, array{string, string}>
      */
     public static function wrongPassphrases(): array {
         return [
-            'phrase absente' => [''],
-            'phrase fausse' => ['phrase-fausse'],
+            'phrase absente' => ['', 'Clé SSH chiffrée : phrase de passe non configurée'],
+            'phrase fausse' => ['phrase-fausse', 'Clé SSH illisible : format non pris en charge ou phrase de passe fausse'],
         ];
     }
 
@@ -71,10 +71,15 @@ final class KeyAuthenticationTest extends SshManagerTestCase {
      * (le déchiffrement OpenSSH de la clé ed25519 prend plusieurs secondes).
      */
     #[DataProvider('wrongPassphrases')]
-    public function testEncryptedKeyFailsWithoutRightPassphrase(string $passphrase): void {
+    public function testEncryptedKeyFailsWithoutTheRightPassphrase(string $passphrase, string $message): void {
         $host = HostFactory::keyHost(SshTestEnv::get('SSH_TEST_USER_KEYENC'), SshTestEnv::get('SSH_TEST_KEY_RSA_PEM_ENC'), $passphrase);
 
-        $this->assertFalse(\sshmanager::checkSSHConnection($host->getId()));
-        $this->assertSame(['[' . $host->getName() . '] Unable to read key'], $this->logMessages('sshmanager', 'error'));
+        try {
+            \sshmanager::checkConnection($host->getId());
+            $this->fail('sshmanager_authenticationException attendue');
+        } catch (\sshmanager_authenticationException $exception) {
+            $this->assertSame($message, $exception->getMessage());
+        }
+        $this->assertSame(['[' . $host->getName() . '] ' . $message], $this->logMessages('sshmanager', 'error'));
     }
 }

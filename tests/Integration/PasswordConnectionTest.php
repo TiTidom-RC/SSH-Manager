@@ -18,8 +18,12 @@ final class PasswordConnectionTest extends SshManagerTestCase {
     public function testCommandRunsOverPasswordConnection(): void {
         $host = HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_PASS'), SshTestEnv::get('SSH_TEST_PASSWORD_PASS'));
 
-        $this->assertTrue(\sshmanager::checkSSHConnection($host->getId()));
-        $this->assertSame('ssh-test-ok', \sshmanager::executeCmds($host->getId(), 'echo ssh-test-ok'));
-        $this->assertTrue(\sshmanager::closeConnection($host->getId()));
+        \sshmanager::checkConnection($host->getId());
+        $result = $this->runCommand($host, 'echo ssh-test-ok');
+
+        $this->assertTrue($result->isSuccess());
+        $this->assertSame('ssh-test-ok', $result->output);
+        \sshmanager::closeConnection($host->getId());
+        $this->assertContains('[' . $host->getName() . '] Connections closed', $this->logMessages('sshmanager', 'debug'));
     }
 }

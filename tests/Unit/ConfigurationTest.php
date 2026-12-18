@@ -2,82 +2,134 @@
 
 namespace SshManager\Tests\Unit;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use SshManager\Tests\Support\HostFactory;
 use SshManager\Tests\Support\SshManagerTestCase;
 
 /**
- * Caractérisation (v1.2.6, phpseclib 3) : configuration d'un hôte et appels refusés avant toute connexion.
- * Les échecs sont rendus par false ou une exception générique : le contrat (exceptions typées) les changera.
+ * Configuration d'un hôte et demandes refusées avant toute connexion : exception de configuration,
+ * journalisée une fois en warning (demande à revoir, pas une panne).
  */
 final class ConfigurationTest extends SshManagerTestCase {
-    public function testInvalidCommandTypeIsRejected(): void {
-        $host = HostFactory::host([\sshmanager::CONFIG_HOST => '127.0.0.1']);
-
-        $this->expectException(\Exception::class);
-        $this->expectExceptionMessage('Invalid Command Type');
-
-        \sshmanager::executeCmds($host->getId(), 42);
+    private function assertConfigurationFailure(\sshmanager $host, string $message): void {
+        try {
+            \sshmanager::checkConnection($host->getId());
+            $this->fail('sshmanager_configurationException attendue');
+        } catch (\sshmanager_configurationException $exception) {
+            $this->assertSame($message, $exception->getMessage());
+            $this->assertSame((int) $host->getId(), $exception->getHostId());
+            $this->assertSame($host->getName(), $exception->getHostName());
+        }
+        $this->assertSame(['[' . $host->getName() . '] ' . $message], $this->logMessages('sshmanager', 'warning'));
+        $this->assertSame([], $this->logMessages('sshmanager', 'error'));
     }
 
-    public function testEmptyCommandReturnsEmptyStringWithWarning(): void {
-        $host = HostFactory::host([\sshmanager::CONFIG_HOST => '127.0.0.1']);
-
-        $this->assertSame('', \sshmanager::executeCmds($host->getId(), '   ', 'Vide'));
-        $this->assertContains('[hôte de test] Vide :: Empty command (string)', $this->logMessages('sshmanager', 'warning'));
-    }
-
-    public function testMissingAddressFailsWithErrorLog(): void {
+    public function testMissingAddressIsRejected(): void {
         $host = HostFactory::host([\sshmanager::CONFIG_USERNAME => 'personne']);
 
-        $this->assertFalse(\sshmanager::checkSSHConnection($host->getId()));
-        $this->assertContains('[hôte de test] Host name or IP not defined', $this->logMessages('sshmanager', 'error'));
+        $this->assertConfigurationFailure($host, "Adresse IP ou nom d'hôte non configuré");
     }
 
-    public function testMissingUsernameFailsWithErrorLog(): void {
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function invalidPorts(): array {
+        return ['texte' => ['ssh'], 'zéro' => ['0'], 'trop grand' => ['65536'], 'décimal' => ['22.5']];
+    }
+
+    #[DataProvider('invalidPorts')]
+    public function testInvalidPortIsRejected(string $port): void {
+        $host = HostFactory::host([\sshmanager::CONFIG_HOST => '127.0.0.1', \sshmanager::CONFIG_PORT => $port]);
+
+        $this->assertConfigurationFailure($host, 'Port invalide : nombre entier de 1 à 65535 attendu');
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function invalidTimeouts(): array {
+        return ['texte' => ['long'], 'zéro' => ['0'], 'négatif' => ['-5']];
+    }
+
+    #[DataProvider('invalidTimeouts')]
+    public function testInvalidTimeoutIsRejected(string $timeout): void {
+        $host = HostFactory::host([\sshmanager::CONFIG_HOST => '127.0.0.1', \sshmanager::CONFIG_TIMEOUT => $timeout]);
+
+        $this->assertConfigurationFailure($host, 'Délai invalide : nombre entier de secondes, au moins 1, attendu');
+    }
+
+    public function testMissingUsernameIsRejected(): void {
         $host = HostFactory::host([\sshmanager::CONFIG_HOST => '127.0.0.1']);
 
-        $this->assertFalse(\sshmanager::checkSSHConnection($host->getId()));
-        $this->assertContains('[hôte de test] Username not defined', $this->logMessages('sshmanager', 'error'));
+        $this->assertConfigurationFailure($host, "Nom d'utilisateur non configuré");
     }
 
-    public function testMissingPasswordFailsWithErrorLog(): void {
+    public function testMissingPasswordIsRejected(): void {
         $host = HostFactory::host([
             \sshmanager::CONFIG_HOST => '127.0.0.1',
             \sshmanager::CONFIG_USERNAME => 'personne',
             \sshmanager::CONFIG_AUTH_METHOD => \sshmanager::AUTH_METHOD_PASSWORD,
         ]);
 
-        $this->assertFalse(\sshmanager::checkSSHConnection($host->getId()));
-        $this->assertContains('[hôte de test] Password not defined', $this->logMessages('sshmanager', 'error'));
+        $this->assertConfigurationFailure($host, 'Mot de passe non configuré');
     }
 
-    public function testMissingKeyFailsWithErrorLog(): void {
+    public function testMissingKeyIsRejected(): void {
         $host = HostFactory::host([
             \sshmanager::CONFIG_HOST => '127.0.0.1',
             \sshmanager::CONFIG_USERNAME => 'personne',
             \sshmanager::CONFIG_AUTH_METHOD => \sshmanager::AUTH_METHOD_SSH_KEY,
         ]);
 
-        $this->assertFalse(\sshmanager::checkSSHConnection($host->getId()));
-        $this->assertContains('[hôte de test] SSH Key not defined', $this->logMessages('sshmanager', 'error'));
+        $this->assertConfigurationFailure($host, 'Clé SSH non configurée');
     }
 
     /**
-     * Méthode « agent » ou inconnue : refusée sans aucune ligne de journal (l'exception est avalée par
-     * internalCheckSSHConnection).
+     * @return array<string, array{string}>
      */
-    public function testUnsupportedAuthMethodsFailSilently(): void {
-        foreach (['agent', 'inconnue'] as $method) {
-            \JeedomCoreFake::reset();
-            $host = HostFactory::host([
-                \sshmanager::CONFIG_HOST => '127.0.0.1',
-                \sshmanager::CONFIG_USERNAME => 'personne',
-                \sshmanager::CONFIG_AUTH_METHOD => $method,
-            ]);
+    public static function unsupportedAuthMethods(): array {
+        return ['agent' => ['agent'], 'inconnue' => ['inconnue']];
+    }
 
-            $this->assertFalse(\sshmanager::checkSSHConnection($host->getId()), $method);
-            $this->assertSame([], $this->logMessages('sshmanager', 'error'), $method);
-        }
+    #[DataProvider('unsupportedAuthMethods')]
+    public function testUnsupportedAuthMethodIsRejected(string $method): void {
+        $host = HostFactory::host([
+            \sshmanager::CONFIG_HOST => '127.0.0.1',
+            \sshmanager::CONFIG_USERNAME => 'personne',
+            \sshmanager::CONFIG_AUTH_METHOD => $method,
+        ]);
+
+        $this->assertConfigurationFailure($host, "Méthode d'authentification non prise en charge : " . $method);
+    }
+
+    public function testUnreadableKeyIsAnAuthenticationFailure(): void {
+        $host = HostFactory::host([
+            \sshmanager::CONFIG_HOST => '127.0.0.1',
+            \sshmanager::CONFIG_USERNAME => 'personne',
+            \sshmanager::CONFIG_AUTH_METHOD => \sshmanager::AUTH_METHOD_SSH_KEY,
+            \sshmanager::CONFIG_SSH_KEY => "-----BEGIN OPENSSH PRIVATE KEY-----\npas une clé\n-----END OPENSSH PRIVATE KEY-----",
+        ]);
+
+        $this->expectException(\sshmanager_authenticationException::class);
+        $this->expectExceptionMessage('Clé SSH illisible : format non pris en charge ou phrase de passe fausse');
+
+        \sshmanager::checkConnection($host->getId());
+    }
+
+    public function testEmptyBatchReturnsEmptyArrayWithoutConnecting(): void {
+        $host = HostFactory::host([]);
+
+        $this->assertSame([], \sshmanager::executeCmds($host->getId(), []));
+        $this->assertSame([], \JeedomCoreFake::$logs);
+    }
+
+    public function testInvalidCallTimeoutIsRejected(): void {
+        $host = HostFactory::host([\sshmanager::CONFIG_HOST => '127.0.0.1']);
+
+        $this->expectException(\sshmanager_configurationException::class);
+        $this->expectExceptionMessage('Délai de commande invalide : 0 (au moins 1 seconde)');
+
+        \sshmanager::executeCmds($host->getId(), ['echo'], timeout: 0);
     }
 
     public function testRemoteHostsListsOnlyEnabledHosts(): void {
@@ -95,5 +147,9 @@ final class ConfigurationTest extends SshManagerTestCase {
 
         $this->assertNotEmpty($commands);
         $this->assertSame(array_keys($sorted), array_keys($commands));
+    }
+
+    public function testVersionIsTwo(): void {
+        $this->assertSame(2, \sshmanager::VERSION);
     }
 }

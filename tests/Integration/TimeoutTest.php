@@ -7,11 +7,9 @@ use SshManager\Tests\Support\SshManagerTestCase;
 use SshManager\Tests\Support\SshTestEnv;
 
 /**
- * Caractérisation (v1.2.6, phpseclib 3) : délai dépassé pendant une commande.
- * Le délai de l'hôte (configuration « timeout ») sert aussi de délai par commande. Une fois dépassé,
- * SSH Manager ferme le canal (reset()) : phpseclib attend alors jusqu'à 5 s que le serveur confirme la
- * fermeture (close_channel(), curTimeout = 5). La sortie est perdue, même si la commande se termine pendant
- * cette attente. Les points S7 (délai par commande) et contrat (exception de délai) changeront ce comportement.
+ * Délai dépassé pendant une commande : résultat « délai dépassé » avec la sortie reçue, au bout du délai
+ * (la connexion est fermée tout de suite, sans attendre la fermeture du canal), et la commande suivante ouvre
+ * une nouvelle connexion. La commande distante continue de tourner : son arrêt est le point S7.
  */
 final class TimeoutTest extends SshManagerTestCase {
     private const TIMEOUT = 2;
@@ -24,29 +22,52 @@ final class TimeoutTest extends SshManagerTestCase {
         $this->host = HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_PASS'), SshTestEnv::get('SSH_TEST_PASSWORD_PASS'), [
             \sshmanager::CONFIG_TIMEOUT => (string) self::TIMEOUT,
         ]);
-        \sshmanager::checkSSHConnection($this->host->getId());
+        \sshmanager::checkConnection($this->host->getId());
     }
 
-    public function testEndlessCommandTimesOutAfterDelayPlusChannelClose(): void {
-        $start = microtime(true);
-        $result = \sshmanager::executeCmds($this->host->getId(), 'sleep 600');
-        $elapsed = microtime(true) - $start;
-
-        $this->assertSame('', $result);
-        $this->assertGreaterThan(self::TIMEOUT + 4.5, $elapsed);
-        $this->assertLessThan(self::TIMEOUT + 6.5, $elapsed);
-        $this->assertContains('[' . $this->host->getName() . '] Cmd :: Timeout', $this->logMessages('sshmanager', 'error'));
-        $this->assertSame('apres', \sshmanager::executeCmds($this->host->getId(), 'echo apres'), 'connexion réutilisable');
+    protected function tearDown(): void {
+        if (isset($this->host)) {
+            // Commandes abandonnées encore en cours sur ssh-test.
+            $this->runCommand($this->host, 'pkill -u "$(id -un)" -x sleep; true');
+        }
+        parent::tearDown();
     }
 
-    public function testCommandEndingDuringChannelCloseLosesItsOutput(): void {
+    public function testEndlessCommandTimesOutAfterTheHostDelayAndTheBatchContinues(): void {
         $start = microtime(true);
-        $result = \sshmanager::executeCmds($this->host->getId(), 'sshm-sleep 5');
+        $results = \sshmanager::executeCmds($this->host->getId(), [
+            'attente' => 'echo debut; sleep 600',
+            'apres' => 'echo apres',
+        ]);
         $elapsed = microtime(true) - $start;
 
-        $this->assertSame('', $result);
-        $this->assertGreaterThan(4.5, $elapsed);
-        $this->assertLessThan(self::TIMEOUT + 4.5, $elapsed);
-        $this->assertContains('[' . $this->host->getName() . '] Cmd :: Timeout', $this->logMessages('sshmanager', 'error'));
+        $this->assertSame(\sshmanager_commandStatus::TimedOut, $results['attente']->status);
+        $this->assertSame('debut', $results['attente']->output);
+        $this->assertNull($results['attente']->exitStatus);
+        $this->assertSame('apres', $results['apres']->output);
+        $this->assertGreaterThan(self::TIMEOUT, $elapsed);
+        $this->assertLessThan(self::TIMEOUT + 2.0, $elapsed);
+        $this->assertSame(
+            ['[' . $this->host->getName() . '][attente] Délai de ' . self::TIMEOUT . ' s dépassé : commande abandonnée'],
+            $this->logMessages('sshmanager', 'warning')
+        );
+    }
+
+    public function testCallDelayReplacesTheHostDelay(): void {
+        $start = microtime(true);
+        $result = $this->runCommand($this->host, 'sleep 600', timeout: 1);
+        $elapsed = microtime(true) - $start;
+
+        $this->assertSame(\sshmanager_commandStatus::TimedOut, $result->status);
+        $this->assertGreaterThan(1.0, $elapsed);
+        $this->assertLessThan(self::TIMEOUT, $elapsed);
+    }
+
+    public function testCommandEndingBeforeTheDelayKeepsItsOutput(): void {
+        $result = $this->runCommand($this->host, 'sshm-sleep 1', timeout: 5);
+
+        $this->assertTrue($result->isSuccess());
+        $this->assertSame('fin', $result->output);
+        $this->assertGreaterThan(0.9, $result->duration);
     }
 }
