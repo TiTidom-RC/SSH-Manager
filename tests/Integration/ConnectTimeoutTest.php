@@ -25,7 +25,7 @@ final class ConnectTimeoutTest extends SshManagerTestCase {
      * la connexion attend jusqu'au délai de connexion. Aucune dépendance au réseau du poste ni à ssh-test.
      */
     public function testSilentServerFailsAfterTheConnectTimeout(): void {
-        $this->markTestIncomplete('phpseclib 4.0.4 waits default_socket_timeout (60 s) more when the server never sends its identification string (stream_select() returning 0 is not treated as a timeout): reported to phpseclib, to enable again with the fixed release');
+        $this->markTestIncomplete('phpseclib 4.0.4 does not bound the read of the server identification string by the connection timeout (60 s more for a silent server): reported to phpseclib, to enable again with the fixed release');
         $this->silentServer = stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
         $this->assertNotFalse($this->silentServer, $errstr);
         $port = (int) substr(strrchr(stream_socket_get_name($this->silentServer, false), ':'), 1);
