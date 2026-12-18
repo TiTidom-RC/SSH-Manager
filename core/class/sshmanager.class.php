@@ -880,6 +880,152 @@ class sshmanager extends eqLogic {
     }
 }
 
+/*
+ * Classes des méthodes publiques (exceptions, résultat d'une commande), utilisées aussi par les plugins clients.
+ * Le chargeur de Jeedom trouve toute classe sshmanager_<Nom> par ce fichier principal.
+ */
+
+/**
+ * Échec d'une opération de SSH Manager, levé vers les plugins clients.
+ * Le message est en français, traduisible et sans secret ; le journal détaillé de phpseclib est fourni à part.
+ */
+abstract class sshmanager_exception extends RuntimeException {
+    private ?int $hostId;
+    private string $hostName;
+    private string|int $label;
+    /** @var array<string|int, sshmanager_commandResult> */
+    private array $results;
+    private string $debugLog;
+
+    /**
+     * @param array<string|int, sshmanager_commandResult> $results résultats déjà obtenus du lot en cours
+     */
+    public function __construct(
+        string $message,
+        ?int $hostId = null,
+        string $hostName = '',
+        string|int $label = '',
+        array $results = [],
+        string $debugLog = '',
+        ?Throwable $previous = null
+    ) {
+        parent::__construct($message, 0, $previous);
+        $this->hostId = $hostId;
+        $this->hostName = $hostName;
+        $this->label = $label;
+        $this->results = $results;
+        $this->debugLog = $debugLog;
+    }
+
+    /**
+     * ID de l'hôte SSH Manager, ou null si l'hôte demandé n'existe pas.
+     */
+    public function getHostId(): ?int {
+        return $this->hostId;
+    }
+
+    public function getHostName(): string {
+        return $this->hostName;
+    }
+
+    /**
+     * Libellé de la commande ou de l'opération en cours.
+     */
+    public function getLabel(): string|int {
+        return $this->label;
+    }
+
+    /**
+     * Résultats déjà obtenus du lot en cours (executeCmds) ; vide hors d'un lot.
+     *
+     * @return array<string|int, sshmanager_commandResult>
+     */
+    public function getResults(): array {
+        return $this->results;
+    }
+
+    /**
+     * Journal détaillé de phpseclib, pour le débogage.
+     */
+    public function getDebugLog(): string {
+        return $this->debugLog;
+    }
+}
+
+/**
+ * Hôte introuvable ou d'un autre type, adresse, identifiant ou secret manquant, méthode d'authentification
+ * non prise en charge.
+ */
+final class sshmanager_configurationException extends sshmanager_exception {
+}
+
+/**
+ * Hôte injoignable, connexion refusée, délai de connexion dépassé, pas un serveur SSH, aucun algorithme commun,
+ * reconnexion impossible.
+ */
+class sshmanager_connectionException extends sshmanager_exception {
+}
+
+/**
+ * Clé du serveur différente de celle enregistrée pour l'hôte.
+ */
+final class sshmanager_hostKeyException extends sshmanager_connectionException {
+}
+
+/**
+ * Identifiants refusés, clé illisible ou d'un format non pris en charge, phrase de passe absente ou fausse.
+ */
+final class sshmanager_authenticationException extends sshmanager_exception {
+}
+
+/**
+ * Fichier local ou distant absent, droits insuffisants, transfert interrompu, délai dépassé ou connexion perdue
+ * pendant un transfert.
+ */
+final class sshmanager_fileTransferException extends sshmanager_exception {
+}
+
+/**
+ * État d'une commande d'un lot (executeCmds).
+ */
+enum sshmanager_commandStatus: string {
+    /** La commande s'est terminée ; son code de retour est dans exitStatus. */
+    case Completed = 'completed';
+    /** Le délai de la commande a été dépassé ; output contient la sortie reçue jusque-là. */
+    case TimedOut = 'timedOut';
+    /** La connexion a été perdue pendant la commande. */
+    case ConnectionLost = 'connectionLost';
+}
+
+/**
+ * Résultat d'une commande d'un lot (executeCmds), en lecture seule.
+ */
+final readonly class sshmanager_commandResult {
+    /**
+     * @param string|int $label clé de la commande dans le lot
+     * @param string $output sortie standard, telle quelle, sans le retour à la ligne final
+     * @param string $errorOutput sortie d'erreur
+     * @param ?int $exitStatus code de retour ; null si la commande ne s'est pas terminée ou si le serveur ne l'a pas transmis
+     * @param float $duration durée en secondes
+     */
+    public function __construct(
+        public string|int $label,
+        public sshmanager_commandStatus $status,
+        public string $output,
+        public string $errorOutput,
+        public ?int $exitStatus,
+        public float $duration
+    ) {
+    }
+
+    /**
+     * Commande terminée avec le code de retour 0.
+     */
+    public function isSuccess(): bool {
+        return $this->status === sshmanager_commandStatus::Completed && $this->exitStatus === 0;
+    }
+}
+
 class sshmanagerCmd extends cmd {
     public function dontRemoveCmd() {
         return ($this->getLogicalId() == 'refresh');

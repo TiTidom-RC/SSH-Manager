@@ -29,6 +29,7 @@ file_put_contents(
 );
 
 require_once $plugin . '/core/class/sshmanager.class.php';
+JeedomCoreFake::$root = $root;
 require_once __DIR__ . '/Support/SshTestEnv.php';
 require_once __DIR__ . '/Support/HostFactory.php';
 require_once __DIR__ . '/Support/SshManagerTestCase.php';

@@ -10,6 +10,8 @@
  * Registres partagés du faux Core, remis à zéro avant chaque test.
  */
 final class JeedomCoreFake {
+    /** Racine de l'arborescence de test de type Jeedom (tests/bootstrap.php). */
+    public static string $root = '';
     /** @var array<int, eqLogic> */
     public static array $eqLogics = [];
     /** @var array<int, cmd> */
@@ -33,6 +35,24 @@ final class JeedomCoreFake {
         self::$nextCmdId = 1;
     }
 }
+
+/**
+ * Chargement des classes de plugin, comme jeedomAutoload (core/php/core.inc.php) : une classe sans espace de noms
+ * `<plugin>_<Nom>` (Real et Cmd retirés pour trouver le plugin) est cherchée dans
+ * plugins/<plugin>/core/class/<classe>.class.php, sinon dans le fichier principal du plugin.
+ * Le contrôle « plugin actif » du Core n'est pas reproduit.
+ */
+spl_autoload_register(static function (string $_classname): void {
+    if (JeedomCoreFake::$root === '' || strpos($_classname, '\\') !== false || strpos($_classname, '/') !== false) {
+        return;
+    }
+    $plugin = explode('_', str_replace(['Real', 'Cmd'], '', $_classname))[0];
+    $directory = JeedomCoreFake::$root . '/plugins/' . $plugin . '/core/class/';
+    $file = is_file($directory . $_classname . '.class.php') ? $directory . $_classname . '.class.php' : $directory . $plugin . '.class.php';
+    if (is_file($file)) {
+        require_once $file;
+    }
+});
 
 /**
  * Traduction : le texte est rendu tel quel (core/php/utils.inc.php, __()).

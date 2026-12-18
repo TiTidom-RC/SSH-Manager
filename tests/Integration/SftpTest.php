@@ -29,8 +29,10 @@ final class SftpTest extends SshManagerTestCase {
         if (isset($this->host)) {
             \sshmanager::executeCmds($this->host->getId(), 'rm -f ' . escapeshellarg($this->remote));
         }
-        foreach (glob($this->local . '*') ?: [] as $file) {
-            unlink($file);
+        if (isset($this->local)) {
+            foreach (glob($this->local . '*') ?: [] as $file) {
+                unlink($file);
+            }
         }
         parent::tearDown();
     }
