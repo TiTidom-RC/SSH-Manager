@@ -829,7 +829,8 @@ class sshmanager extends eqLogic {
 
 /**
  * Échec d'une opération de SSH Manager, levé vers les plugins clients.
- * Le message est en français, traduisible et sans secret ; le journal détaillé de phpseclib est fourni à part.
+ * Le message est en anglais (diagnostic, jamais traduit : le plugin client affiche son propre texte) et sans
+ * secret ; le journal détaillé de phpseclib est fourni à part.
  */
 abstract class sshmanager_exception extends RuntimeException {
     private ?int $hostId;

@@ -48,7 +48,7 @@ require_once __DIR__  . '/../../../../core/php/core.inc.php';
     </div>
 </div>
 <div class="form-group">
-    <label class="col-md-4 control-label">{{Délai des commandes}}
+    <label class="col-md-4 control-label">{{Timeout}}
         <sup><i class="fas fa-question-circle tooltips" title="{{Durée maximale (en secondes) de chaque commande. Nombre entier, au moins 1<br/>Laisser vide pour la valeur par défaut (30 s, recommandé)}}"></i></sup>
     </label>
     <div class="col-md-6">
