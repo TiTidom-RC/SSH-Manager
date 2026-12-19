@@ -173,7 +173,7 @@ $eqLogics = eqLogic::byType($plugin->getId());
                             <div class="form-group">
                                 <label class="col-md-4 control-label"></label>
                                 <div class="col-md-6">
-                                    <a class="btn btn-default btn-sm" id="bt_sshmanagerTestConnection" title="{{Ouvre une connexion SSH avec la configuration enregistrée de l'équipement, puis la ferme. La clé du serveur est enregistrée à la première connexion}}"><i class="fas fa-plug"></i> {{Tester la connexion}}</a>
+                                    <a class="btn btn-info btn-sm" id="bt_sshmanagerTestConnection" title="{{Ouvre une connexion SSH avec la configuration enregistrée de l'équipement, puis la ferme. La clé du serveur est enregistrée à la première connexion}}"><i class="fas fa-plug"></i> {{Tester la connexion}}</a>
                                 </div>
                             </div>
 

@@ -87,6 +87,28 @@ class sshmanager extends eqLogic {
         $this->setConfiguration(self::CONFIG_SSH_PASSPHRASE, utils::encrypt($this->getConfiguration(self::CONFIG_SSH_PASSPHRASE)));
     }
 
+    /*
+     * Options du plugin : le Core appelle postConfig_<clé>() après l'enregistrement d'une option, seulement si sa
+     * valeur a changé (config::save) ; chaque changement est écrit dans le log, pour le diagnostic.
+     */
+
+    public static function postConfig_refreshOnSave($_value): void {
+        log::add(__CLASS__, 'info', '[CONFIG] Refresh on save: ' . ($_value == '1' ? 'enabled' : 'disabled'));
+    }
+
+    public static function postConfig_disableUpdateMsg($_value): void {
+        log::add(__CLASS__, 'info', '[CONFIG] Update messages: ' . ($_value == '1' ? 'disabled' : 'enabled'));
+    }
+
+    public static function postConfig_strictHostKey($_value): void {
+        log::add(__CLASS__, 'info', '[CONFIG] Strict host key checking: ' . ($_value == '1' ? 'enabled' : 'disabled'));
+    }
+
+    public static function postConfig_sshDebug($_value): void {
+        // Niveau fixé pour la durée d'un processus, à sa première connexion : il vaut pour les connexions suivantes.
+        log::add(__CLASS__, 'info', '[CONFIG] SSH debug: ' . $_value . ' (applied to new connections)');
+    }
+
     public static function getPluginBranch() {
         $pluginBranch = 'N/A';
 		try {

@@ -152,4 +152,21 @@ final class ConfigurationTest extends SshManagerTestCase {
     public function testVersionIsTwo(): void {
         $this->assertSame(2, \sshmanager::VERSION);
     }
+
+    /**
+     * Options du plugin : chaque changement (postConfig_<clé>, appelé par le Core) est écrit dans le log.
+     */
+    public function testOptionChangesAreLogged(): void {
+        \sshmanager::postConfig_refreshOnSave('0');
+        \sshmanager::postConfig_disableUpdateMsg('1');
+        \sshmanager::postConfig_strictHostKey('1');
+        \sshmanager::postConfig_sshDebug('simple');
+
+        $this->assertSame([
+            '[CONFIG] Refresh on save: disabled',
+            '[CONFIG] Update messages: disabled',
+            '[CONFIG] Strict host key checking: enabled',
+            '[CONFIG] SSH debug: simple (applied to new connections)',
+        ], $this->logMessages('sshmanager', 'info'));
+    }
 }
