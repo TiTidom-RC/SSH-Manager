@@ -167,15 +167,10 @@ $eqLogics = eqLogic::byType($plugin->getId());
                                 </div>
                             </div>
 
-                            <legend><i class="fas fa-cogs"></i> {{Paramètres spécifiques}}</legend>
+                            <legend><i class="fas fa-cogs"></i> {{Paramètres spécifiques}}
+                                <a class="btn btn-info btn-xs pull-right" id="bt_sshmanagerTestConnection" title="{{Ouvre une connexion SSH avec la configuration enregistrée de l'équipement, puis la ferme. La clé du serveur est enregistrée à la première connexion}}"><i class="fas fa-plug"></i> {{Tester la connexion}}</a>
+                            </legend>
                             <?php include_file('desktop', 'params.sshmanager.inc', 'php', 'sshmanager'); ?>
-
-                            <div class="form-group">
-                                <label class="col-md-4 control-label"></label>
-                                <div class="col-md-6">
-                                    <a class="btn btn-info btn-sm" id="bt_sshmanagerTestConnection" title="{{Ouvre une connexion SSH avec la configuration enregistrée de l'équipement, puis la ferme. La clé du serveur est enregistrée à la première connexion}}"><i class="fas fa-plug"></i> {{Tester la connexion}}</a>
-                                </div>
-                            </div>
 
                             <div class="form-group">
                                 <label class="col-sm-4 control-label help" data-help="{{Fréquence de rafraîchissement des commandes infos de l'équipement}}">{{Auto-actualisation}}</label>
