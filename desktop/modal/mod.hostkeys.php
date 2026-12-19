@@ -66,15 +66,12 @@ $strict = config::byKey('strictHostKey', 'sshmanager', '0') == '1';
 
 <div style="padding:4px 4px 0 4px;">
     <div style="margin:0 0 12px 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-        <span class="text-muted" style="flex:1;min-width:200px;">
-            <i class="fas fa-info-circle"></i> {{La clé de chaque équipement distant est enregistrée à la première connexion, puis comparée à chaque connexion. Oubliez la clé d'un équipement réinstallé : la nouvelle sera enregistrée à la connexion suivante.}}
-            <br>{{Vérification stricte des clés (configuration du plugin)}} :
-            <?php if ($strict) { ?>
-                <span class="sshm-hostkeys-badge enabled">{{activée}}</span> {{une clé différente refuse la connexion}}
-            <?php } else { ?>
-                <span class="sshm-hostkeys-badge disabled">{{désactivée}}</span> {{une clé différente est enregistrée, avec un avertissement dans le log}}
-            <?php } ?>
-        </span>
+        <span class="text-muted" style="flex:1;min-width:200px;"><i class="fas fa-info-circle"></i> {{Clé de chaque équipement distant, enregistrée à sa première connexion. Oubliez celle d'un équipement réinstallé : la nouvelle sera enregistrée à la connexion suivante.}}</span>
+        <?php if ($strict) { ?>
+            <span class="sshm-hostkeys-badge enabled" title="{{Une clé différente de celle enregistrée refuse la connexion (configuration du plugin)}}"><i class="fas fa-shield-alt"></i> {{Vérification stricte activée}}</span>
+        <?php } else { ?>
+            <span class="sshm-hostkeys-badge disabled" title="{{Une clé différente est enregistrée, avec un avertissement dans le log. À activer dans la configuration du plugin}}"><i class="fas fa-shield-alt"></i> {{Vérification stricte désactivée}}</span>
+        <?php } ?>
         <a class="btn btn-danger btn-sm" id="bt_sshmanagerForgetAllHostKeys"><i class="fas fa-trash-alt"></i> {{Oublier toutes les clés}}</a>
     </div>
     <div class="sshm-hostkeys-scroll">
