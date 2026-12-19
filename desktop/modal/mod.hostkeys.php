@@ -60,10 +60,12 @@ $strict = config::byKey('strictHostKey', 'sshmanager', '0') == '1';
 .sshm-hostkeys-table th:last-child { background:linear-gradient(rgba(52,152,219,0.08), rgba(52,152,219,0.08)) var(--bg-modal-color); }
 .sshm-hostkeys-fingerprint { font-family:monospace; font-size:.9em; letter-spacing:.03em; }
 .sshm-hostkeys-none { color:rgba(128,128,128,.7); font-style:italic; }
-/* Pastille d'état de la vérification stricte : fond presque plein et texte blanc, lisibles dans les deux thèmes */
-.sshm-hostkeys-badge { display:inline-block; padding:2px 8px; border-radius:10px; font-size:.88em; font-weight:600; color:#fff; }
-.sshm-hostkeys-badge.enabled { background:rgba(39,174,96,.85); }
-.sshm-hostkeys-badge.disabled { background:rgba(230,126,34,.85); }
+/* Pastille d'état de la vérification stricte : fond transparent, texte foncé en thème clair et clair en thème sombre */
+.sshm-hostkeys-badge { display:inline-block; padding:2px 8px; border-radius:10px; font-size:.88em; font-weight:500; }
+.sshm-hostkeys-badge.enabled { background:rgba(39,174,96,.22); color:#1e7a46; }
+.sshm-hostkeys-badge.disabled { background:rgba(230,126,34,.22); color:#a8510a; }
+body[data-theme$="Dark"] .sshm-hostkeys-badge.enabled { color:#6fdc9b; }
+body[data-theme$="Dark"] .sshm-hostkeys-badge.disabled { color:#f8b26a; }
 </style>
 
 <div style="padding:4px 4px 0 4px;">
