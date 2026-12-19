@@ -66,6 +66,30 @@ try {
         ajax::success();
     }
 
+    // Bouton « Tester la connexion » de la page de l'équipement : message traduit, détail de SSH Manager entre parenthèses.
+    if (init('action') == 'testConnection') {
+        $eqLogic = eqLogic::byId(init('id'));
+        if (!($eqLogic instanceof sshmanager)) {
+            throw new Exception(__('Equipement SSH introuvable', __FILE__));
+        }
+        try {
+            $hostKey = $eqLogic->testConnection();
+        } catch (sshmanager_exception $e) {
+            // Déjà journalisée là où elle a été levée.
+            $reason = match (true) {
+                $e instanceof sshmanager_configurationException => __('Configuration incomplète ou invalide (%s)', __FILE__),
+                $e instanceof sshmanager_hostKeyException => __('Connexion refusée : la clé du serveur SSH ne correspond pas à celle enregistrée (%s)', __FILE__),
+                $e instanceof sshmanager_connectionException => __('Connexion impossible (%s)', __FILE__),
+                $e instanceof sshmanager_authenticationException => __('Authentification refusée (%s)', __FILE__),
+                default => __('Test de connexion impossible (%s)', __FILE__),
+            };
+            throw new Exception(sprintf($reason, $e->getMessage()), 0, $e);
+        }
+        ajax::success($hostKey === null
+            ? __('Connexion et authentification réussies', __FILE__)
+            : sprintf(__('Connexion et authentification réussies (clé du serveur : %s %s)', __FILE__), $hostKey['type'], $hostKey['fingerprint']));
+    }
+
     if (init('action') == 'forgetAllHostKeys') {
         ajax::success(sshmanager::forgetAllHostKeys());
     }

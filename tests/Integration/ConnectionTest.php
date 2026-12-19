@@ -71,4 +71,38 @@ final class ConnectionTest extends SshManagerTestCase {
         $this->assertSame('apres', $this->runCommand($host, 'echo apres')->output);
         $this->assertSame(2, $this->openedConnections($host));
     }
+
+    /**
+     * Bouton « Tester la connexion » : connexion neuve, clé du serveur enregistrée au passage, connexion refermée.
+     */
+    public function testConnectionTestRecordsTheHostKeyAndClosesTheConnection(): void {
+        $host = HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_PASS'), SshTestEnv::get('SSH_TEST_PASSWORD_PASS'));
+        $this->runCommand($host, 'true');
+
+        $hostKey = $host->testConnection();
+
+        $this->assertSame(SshTestEnv::get('SSH_TEST_HOSTKEY_FINGERPRINT'), $hostKey['fingerprint'] ?? null);
+        $this->assertSame(2, $this->openedConnections($host), 'connexion neuve, pas celle en cache');
+        $this->assertContains('[' . $host->getName() . '] Connection test succeeded', $this->logMessages('sshmanager', 'info'));
+        // Connexion refermée : la commande suivante en ouvre une nouvelle.
+        $this->runCommand($host, 'true');
+        $this->assertSame(3, $this->openedConnections($host));
+    }
+
+    public function testConnectionTestFailuresKeepTheirExceptionType(): void {
+        $failures = [
+            \sshmanager_authenticationException::class => HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_PASS'), 'mot-de-passe-faux'),
+            \sshmanager_connectionException::class => HostFactory::passwordHost('sshm-pass', 'inutile', [\sshmanager::CONFIG_PORT => '2299']),
+            \sshmanager_configurationException::class => HostFactory::host([\sshmanager::CONFIG_USERNAME => 'personne']),
+        ];
+        foreach ($failures as $class => $host) {
+            try {
+                $host->testConnection();
+                $this->fail($class . ' attendue');
+            } catch (\sshmanager_exception $exception) {
+                $this->assertInstanceOf($class, $exception);
+            }
+        }
+        $this->assertSame([], $this->logMessagesContaining('Connection test succeeded'));
+    }
 }

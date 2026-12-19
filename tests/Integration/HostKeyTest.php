@@ -231,5 +231,6 @@ final class HostKeyTest extends SshManagerTestCase {
         $this->assertNull($second->getHostKeyInfo());
         $this->assertNull($withoutKey->getHostKeyInfo());
         $this->assertCount(2, $this->logMessagesContaining('Server host key forgotten: ', 'sshmanager', 'info'));
+        $this->assertContains('All server host keys forgotten (2)', $this->logMessages('sshmanager', 'info'));
     }
 }

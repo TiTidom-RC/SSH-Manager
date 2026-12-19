@@ -670,6 +670,26 @@ class sshmanager extends eqLogic {
     }
 
     /**
+     * Teste la connexion de l'hôte (bouton « Tester la connexion ») : ouvre et authentifie une nouvelle connexion SSH
+     * avec la configuration enregistrée, comme le ferait une commande, puis la ferme. La clé du serveur est enregistrée
+     * au passage si elle ne l'était pas encore.
+     *
+     * @return array{type: string, fingerprint: string, host: string, port: int, recordedAt: string}|null clé du serveur enregistrée
+     * @throws sshmanager_exception déjà journalisée là où elle est levée
+     */
+    public function testConnection(): ?array {
+        // Connexion neuve : une connexion en cache ne prouverait rien sur la configuration actuelle.
+        $this->internalCloseConnection();
+        try {
+            $this->getClient(false);
+        } finally {
+            $this->internalCloseConnection();
+        }
+        log::add(__CLASS__, 'info', $this->logPrefix() . 'Connection test succeeded');
+        return $this->getHostKeyInfo();
+    }
+
+    /**
      * Oublie la clé du serveur de tous les hôtes (infrastructure réinstallée).
      *
      * @return int nombre de clés oubliées
@@ -682,6 +702,7 @@ class sshmanager extends eqLogic {
                 $forgotten++;
             }
         }
+        log::add(__CLASS__, 'info', sprintf('All server host keys forgotten (%d)', $forgotten));
         return $forgotten;
     }
 

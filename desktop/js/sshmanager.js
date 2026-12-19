@@ -212,6 +212,45 @@
         })
     }
 
+    /**
+     * Bouton « Tester la connexion » : teste la configuration enregistrée de l'équipement (connexion et
+     * authentification). Refusé tant que la page a des modifications non sauvegardées : le test porterait sur les
+     * anciennes valeurs.
+     * @param {HTMLElement} button - Bouton cliqué
+     */
+    function testConnection(button) {
+        if (button.classList.contains('disabled')) return;
+        const eqLogicId = document.querySelector(SELECTORS.EQ_ID)?.jeeValue();
+        if (!is_numeric(eqLogicId) || jeeFrontEnd.modifyWithoutSave) {
+            jeedomUtils.showAlert({ title: 'SSH Manager', message: "{{Sauvegardez l'équipement avant de tester la connexion}}", level: 'warning' });
+            return;
+        }
+        const icon = button.querySelector('i');
+        button.classList.add('disabled');
+        icon?.classList.replace('fa-plug', 'fa-spinner');
+        icon?.classList.add('fa-spin');
+        const done = () => {
+            button.classList.remove('disabled');
+            icon?.classList.remove('fa-spin');
+            icon?.classList.replace('fa-spinner', 'fa-plug');
+        };
+        domUtils.ajax({
+            type: 'POST',
+            url: 'plugins/sshmanager/core/ajax/sshmanager.ajax.php',
+            data: { action: 'testConnection', id: eqLogicId },
+            dataType: 'json',
+            global: false,
+            error: function (request) {
+                done();
+                jeedomUtils.showAlert({ title: 'SSH Manager', message: request?.responseJSON?.result || "{{Erreur lors du test de connexion}}", level: 'danger' });
+            },
+            success: function (data) {
+                done();
+                jeedomUtils.showAlert({ title: 'SSH Manager', message: data.result, level: data.state === 'ok' ? 'success' : 'danger' });
+            }
+        });
+    }
+
     // Gestionnaires de la page : nommés, retirés puis reposés à chaque exécution du script, et retirés par le Core au
     // changement de page (registerEvent).
     document.body.unRegisterEvent('change', 'sshmanagerPageChange').registerEvent('change', function sshmanagerPageChange(event) {
@@ -318,6 +357,11 @@
         if (locationTarget) {
             event.preventDefault();
             window.open(locationTarget.getAttribute('data-location'), '_blank', null);
+            return;
+        }
+        const testButton = event.target.closest('#bt_sshmanagerTestConnection');
+        if (testButton) {
+            testConnection(testButton);
             return;
         }
         if (event.target.closest('.pluginAction[data-action=openHostKeys]')) {
