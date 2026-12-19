@@ -26,11 +26,14 @@ if (!isConnect()) {
 $_branchSSHManager = config::byKey('pluginBranch', 'sshmanager', 'N/A');
 
 if (strpos($_branchSSHManager, 'stable') !== false) {
-    $_labelBranchSSHM = '<span class="label label-success text-capitalize">' . $_branchSSHManager . '</span>';
+    $_labelBranchSSHM = '<span class="label label-success">' . htmlspecialchars($_branchSSHManager) . '</span>';
 } elseif (strpos($_branchSSHManager, 'beta') !== false) {
-    $_labelBranchSSHM = '<span class="label label-warning text-capitalize">' . $_branchSSHManager . '</span>';
+    $_labelBranchSSHM = '<span class="label label-warning">' . htmlspecialchars($_branchSSHManager) . '</span>';
 } elseif (strpos($_branchSSHManager, 'dev') !== false) {
-    $_labelBranchSSHM = '<span class="label label-danger text-capitalize">' . $_branchSSHManager . '</span>';
+    $_labelBranchSSHM = '<span class="label label-danger">' . htmlspecialchars($_branchSSHManager) . '</span>';
+} elseif ($_branchSSHManager !== '' && $_branchSSHManager !== 'N/A') {
+    // Autre branche GitHub (installation de développement) : son nom, tel quel
+    $_labelBranchSSHM = '<span class="label label-info">' . htmlspecialchars($_branchSSHManager) . '</span>';
 } else {
     $_labelBranchSSHM = '<span class="label label-info">N/A</span>';
 }
@@ -73,8 +76,8 @@ if (strpos($_branchSSHManager, 'stable') !== false) {
                 <label class="col-lg-3 control-label">{{Débogage SSH}}
                     <sup><i class="fas fa-question-circle tooltips" title="{{Écrit dans le log du plugin (niveau debug) le détail des connexions SSH, pour analyser un problème de connexion (journal de la librairie phpseclib)<br/>Simple : type et durée de chaque message SSH, à chaque fermeture de connexion<br/>Complet : contenu des messages SSH, après un échec ; peut contenir des données sensibles (commandes, résultats) et prendre beaucoup de place<br/>À désactiver une fois l'analyse terminée}}"></i></sup>
                 </label>
-                <div class="col-lg-2">
-                    <select class="configKey form-control" data-l1key="sshDebug">
+                <div class="col-md-1">
+                    <select class="configKey form-control" data-l1key="sshDebug" style="min-width:120px;">
                         <option value="off">{{Désactivé}}</option>
                         <option value="simple">{{Simple}}</option>
                         <option value="complex">{{Complet}}</option>
