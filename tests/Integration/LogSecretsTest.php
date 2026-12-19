@@ -7,9 +7,9 @@ use SshManager\Tests\Support\SshManagerTestCase;
 use SshManager\Tests\Support\SshTestEnv;
 
 /**
- * Ce que SSH Manager écrit dans son journal et dans ses exceptions : la commande et sa sortie en debug, le
- * journal phpseclib détaillé dans l'exception (getDebugLog). Le mot de passe de connexion n'y apparaît pas :
- * phpseclib le remplace lui-même dans son journal. Le point S1 (masquage des secrets) étendra ces vérifications.
+ * Ce que SSH Manager écrit dans son journal et dans ses exceptions : la commande et sa sortie en debug, jamais le
+ * mot de passe de connexion. Le débogage SSH (option du plugin, désactivée par défaut) est testé par
+ * SshDebugTest.
  */
 final class LogSecretsTest extends SshManagerTestCase {
     protected function setUp(): void {
@@ -41,8 +41,6 @@ final class LogSecretsTest extends SshManagerTestCase {
             \sshmanager::checkConnection($host->getId());
             $this->fail('sshmanager_authenticationException attendue');
         } catch (\sshmanager_authenticationException $exception) {
-            $this->assertNotSame('', $exception->getDebugLog());
-            $this->assertStringNotContainsString($secret, $exception->getDebugLog());
             $this->assertStringNotContainsString($secret, $exception->getMessage());
         }
         $this->assertNotInLogs($secret);

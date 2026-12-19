@@ -38,7 +38,6 @@ final class ExceptionTest extends SshManagerTestCase {
         $this->assertSame('', $exception->getHostName());
         $this->assertSame('', $exception->getLabel());
         $this->assertSame([], $exception->getResults());
-        $this->assertSame('', $exception->getDebugLog());
         $this->assertNull($exception->getPrevious());
     }
 
@@ -52,7 +51,6 @@ final class ExceptionTest extends SshManagerTestCase {
             hostName: 'NAS',
             label: 'load',
             results: ['uptime' => $result],
-            debugLog: 'journal',
             previous: $previous
         );
 
@@ -60,7 +58,6 @@ final class ExceptionTest extends SshManagerTestCase {
         $this->assertSame('NAS', $exception->getHostName());
         $this->assertSame('load', $exception->getLabel());
         $this->assertSame(['uptime' => $result], $exception->getResults());
-        $this->assertSame('journal', $exception->getDebugLog());
         $this->assertSame($previous, $exception->getPrevious());
     }
 }

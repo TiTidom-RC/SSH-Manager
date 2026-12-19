@@ -29,14 +29,6 @@ use phpseclib4\Exception\SSHChannelExitSignalException;
 use phpseclib4\Net\SFTP;
 use phpseclib4\Net\SSH2;
 
-if (!defined('NET_SSH2_LOGGING')) {
-    define('NET_SSH2_LOGGING', SSH2::LOG_COMPLEX);
-}
-
-if (!defined('NET_SFTP_LOGGING')) {
-    define('NET_SFTP_LOGGING', SFTP::LOG_COMPLEX);
-}
-
 class sshmanager extends eqLogic {
 
     /** Version des méthodes appelées par les autres plugins ; ne change que si elles changent de façon incompatible. */
@@ -63,6 +55,14 @@ class sshmanager extends eqLogic {
     /** Délai de connexion et d'authentification, en secondes (non réglable). */
     const CONNECT_TIMEOUT = 10;
     const DEFAULT_PORT = 22;
+
+    /** Option du plugin « Débogage SSH » (journal de phpseclib écrit dans le log, en debug). */
+    const CONFIG_SSH_DEBUG = 'sshDebug';
+    const SSH_DEBUG_OFF = 'off';
+    /** Type et durées de chaque paquet, écrits à la fermeture de chaque connexion. */
+    const SSH_DEBUG_SIMPLE = 'simple';
+    /** Contenu de chaque paquet, écrit seulement après un échec. */
+    const SSH_DEBUG_COMPLEX = 'complex';
 
     const CONST_TO_JS = [
         'CONFIG_USERNAME' => self::CONFIG_USERNAME,
@@ -296,29 +296,90 @@ class sshmanager extends eqLogic {
         string $message,
         string|int $label = '',
         array $results = [],
-        ?SSH2 $client = null,
         ?Throwable $previous = null
     ): sshmanager_exception {
         log::add(__CLASS__, $level, $this->logPrefix($label) . $message);
         if ($previous !== null) {
             log::add(__CLASS__, 'debug', $this->logPrefix($label) . 'Original exception: ' . get_class($previous));
         }
-        return new $class($message, (int) $this->getId(), $this->getName(), $label, $results, self::clientLog($client), $previous);
+        return new $class($message, (int) $this->getId(), $this->getName(), $label, $results, $previous);
     }
 
     private function logPrefix(string|int $label = ''): string {
         return '[' . $this->getName() . ']' . ($label !== '' ? '[' . $label . ']' : '') . ' ';
     }
 
+    /** Niveau du journal de phpseclib pour ce processus (0 : désactivé), fixé à la première connexion. */
+    private static ?int $sshDebugLevel = null;
+
     /**
-     * Journal détaillé de phpseclib d'une connexion.
+     * Niveau du débogage SSH, d'après l'option du plugin. Les constantes de phpseclib sont globales au
+     * processus PHP : elles ne sont définies qu'à la première connexion ouverte par SSH Manager, et seulement si
+     * l'option est active ; si un autre plugin les a déjà définies autrement, le journal reste désactivé.
      */
-    private static function clientLog(?SSH2 $client): string {
-        if ($client === null) {
-            return '';
+    private static function sshDebugLevel(): int {
+        if (self::$sshDebugLevel !== null) {
+            return self::$sshDebugLevel;
         }
-        $log = $client instanceof SFTP ? $client->getSFTPLog() : $client->getLog();
-        return is_array($log) ? implode("\n", $log) : (string) $log;
+        $level = match (config::byKey(self::CONFIG_SSH_DEBUG, __CLASS__, self::SSH_DEBUG_OFF)) {
+            self::SSH_DEBUG_SIMPLE => SSH2::LOG_SIMPLE,
+            self::SSH_DEBUG_COMPLEX => SSH2::LOG_COMPLEX,
+            default => 0,
+        };
+        if ($level !== 0) {
+            foreach (['NET_SSH2_LOGGING', 'NET_SFTP_LOGGING'] as $constant) {
+                if (!defined($constant)) {
+                    define($constant, $level);
+                } elseif (constant($constant) !== $level) {
+                    log::add(__CLASS__, 'warning', sprintf('SSH debug disabled: %s already defined by another plugin (value %s)', $constant, var_export(constant($constant), true)));
+                    $level = 0;
+                    break;
+                }
+            }
+        }
+        return self::$sshDebugLevel = $level;
+    }
+
+    /**
+     * Écrit dans le log (debug) le journal de phpseclib d'une connexion : à chaque fermeture au niveau simple,
+     * seulement après un échec au niveau complet.
+     */
+    private static function logSshDebug(?SSH2 $client, string $prefix, bool $failure): void {
+        $level = self::$sshDebugLevel ?? 0;
+        if ($client === null || $level === 0 || ($level === SSH2::LOG_COMPLEX && !$failure)) {
+            return;
+        }
+        $parts = [];
+        foreach ([$client->getLog(), $client instanceof SFTP ? $client->getSFTPLog() : null] as $log) {
+            if (is_array($log)) {
+                $log = implode("\n", $log);
+            }
+            // Hors ligne de commande, phpseclib entoure le journal complet de balises <pre>.
+            $log = trim(preg_replace('#^<pre>|</pre>$#', '', trim((string) $log)));
+            if ($log !== '') {
+                $parts[] = $log;
+            }
+        }
+        if ($parts !== []) {
+            log::add(__CLASS__, 'debug', $prefix . "SSH debug log:\n" . implode("\n", $parts));
+        }
+    }
+
+    /**
+     * Raison de déconnexion envoyée par le serveur, sur une ligne, à ajouter à un message d'échec ; vide si le
+     * serveur n'en a pas envoyé. phpseclib la garde parmi ses messages de débogage (préfixe « DISCONNECT: ») ; les
+     * autres (messages DEBUG du serveur, requêtes globales refusées) sont envoyés aussi en temps normal et
+     * n'expliquent pas un échec.
+     */
+    private static function serverDisconnectReason(?SSH2 $client): string {
+        $reasons = [];
+        foreach ($client === null ? [] : $client->getDebugMessages() as $message) {
+            $message = trim(preg_replace('/\s+/', ' ', (string) $message));
+            if (str_starts_with($message, 'DISCONNECT:')) {
+                $reasons[] = trim(substr($message, strlen('DISCONNECT:')));
+            }
+        }
+        return $reasons === [] ? '' : ' (server: ' . implode('; ', $reasons) . ')';
     }
 
     /**
@@ -404,6 +465,9 @@ class sshmanager extends eqLogic {
     /** @var array<int, SFTP> connexions SFTP ouvertes, par ID d'hôte */
     private static array $sftpClients = [];
 
+    /** @var array<int, string> préfixe de log des hôtes qui ont une connexion ouverte, par ID d'hôte */
+    private static array $clientLogPrefixes = [];
+
     /**
      * Connexion SSH ou SFTP de l'hôte : celle en cache si elle est toujours ouverte, sinon une nouvelle.
      *
@@ -426,6 +490,7 @@ class sshmanager extends eqLogic {
         } else {
             self::$sshClients[$eqLogicId] = $client;
         }
+        self::$clientLogPrefixes[$eqLogicId] = $this->logPrefix();
         return $client;
     }
 
@@ -439,18 +504,30 @@ class sshmanager extends eqLogic {
         [$username, $credential] = $this->getAuthenticationData();
         $protocol = $sftp ? 'SFTP' : 'SSH';
         log::add(__CLASS__, 'debug', $this->logPrefix() . "Opening {$protocol} connection to {$host}:{$port} (pid " . getmypid() . ')');
+        self::sshDebugLevel();
 
         $client = null;
         try {
             $client = $sftp ? new SFTP($host, $port, self::CONNECT_TIMEOUT) : new SSH2($host, $port, self::CONNECT_TIMEOUT);
             $authenticated = $client->login($username, $credential);
         } catch (\RuntimeException $e) {
-            $exception = $this->failure(sshmanager_connectionException::class, 'error', sprintf('Connection to %s:%d failed (phpseclib: %s)', $host, $port, $e->getMessage()), client: $client, previous: $e);
+            $exception = $this->failure(sshmanager_connectionException::class, 'error', sprintf('Connection to %s:%d failed (phpseclib: %s)', $host, $port, $e->getMessage()) . self::serverDisconnectReason($client), previous: $e);
+            self::logSshDebug($client, $this->logPrefix(), true);
             self::closeQuietly($client);
             throw $exception;
         }
         if (!$authenticated) {
-            $exception = $this->failure(sshmanager_authenticationException::class, 'error', sprintf('Authentication failed for %s@%s:%d: check username, password or SSH key', $username, $host, $port), client: $client);
+            // Méthodes que le serveur accepte : phpseclib les apprend à chaque connexion (il essaie d'abord la
+            // méthode « none »), elles n'ont donc de sens que dans ce message.
+            $acceptedMethods = $client->getAuthMethodsToContinue() ?? [];
+            $exception = $this->failure(
+                sshmanager_authenticationException::class,
+                'error',
+                sprintf('Authentication failed for %s@%s:%d: check username, password or SSH key', $username, $host, $port)
+                    . ($acceptedMethods === [] ? '' : ' (server accepts: ' . implode(', ', $acceptedMethods) . ')')
+                    . self::serverDisconnectReason($client)
+            );
+            self::logSshDebug($client, $this->logPrefix(), true);
             self::closeQuietly($client);
             throw $exception;
         }
@@ -473,15 +550,19 @@ class sshmanager extends eqLogic {
     }
 
     /**
-     * Ferme et oublie la connexion en cache d'un hôte.
+     * Ferme et oublie la connexion en cache d'un hôte, après avoir écrit son journal des échanges si l'option est
+     * active.
+     *
+     * @param bool $failure fermeture après un échec (délai dépassé, connexion perdue, erreur de protocole ou de transfert)
      */
-    private static function disconnectClient(int $eqLogicId, bool $sftp): void {
+    private static function disconnectClient(int $eqLogicId, bool $sftp, bool $failure = false): void {
         $client = $sftp ? (self::$sftpClients[$eqLogicId] ?? null) : (self::$sshClients[$eqLogicId] ?? null);
         if ($sftp) {
             unset(self::$sftpClients[$eqLogicId]);
         } else {
             unset(self::$sshClients[$eqLogicId]);
         }
+        self::logSshDebug($client, self::$clientLogPrefixes[$eqLogicId] ?? '', $failure);
         self::closeQuietly($client);
     }
 
@@ -522,7 +603,7 @@ class sshmanager extends eqLogic {
                 $ssh = $this->getClient(false);
             } catch (sshmanager_exception $e) {
                 // Déjà journalisée : même exception, avec le libellé et les résultats du lot.
-                throw new ($e::class)($e->getMessage(), $e->getHostId(), $e->getHostName(), $label, $results, $e->getDebugLog(), $e->getPrevious());
+                throw new ($e::class)($e->getMessage(), $e->getHostId(), $e->getHostName(), $label, $results, $e->getPrevious());
             }
             $results[$label] = $this->internalExecuteCmd($ssh, $label, $command, $timeout, $results);
         }
@@ -558,15 +639,16 @@ class sshmanager extends eqLogic {
         } catch (ConnectionClosedException $e) {
             $status = sshmanager_commandStatus::ConnectionLost;
         } catch (\RuntimeException $e) {
-            $exception = $this->failure(sshmanager_connectionException::class, 'error', sprintf('Connection error during command (phpseclib: %s)', $e->getMessage()), $label, $results, $ssh, $e);
-            self::disconnectClient((int) $this->getId(), false);
+            $exception = $this->failure(sshmanager_connectionException::class, 'error', sprintf('Connection error during command (phpseclib: %s)', $e->getMessage()) . self::serverDisconnectReason($ssh), $label, $results, $e);
+            self::disconnectClient((int) $this->getId(), false, true);
             throw $exception;
         }
         $duration = microtime(true) - $start;
         $errorOutput = $ssh->getStdError();
+        $disconnectReason = self::serverDisconnectReason($ssh);
 
         if ($status !== sshmanager_commandStatus::Completed) {
-            self::disconnectClient((int) $this->getId(), false);
+            self::disconnectClient((int) $this->getId(), false, true);
         }
         if (substr($output, -2) === "\r\n") {
             $output = substr($output, 0, -2);
@@ -582,7 +664,7 @@ class sshmanager extends eqLogic {
         if ($status === sshmanager_commandStatus::TimedOut) {
             log::add(__CLASS__, 'warning', $this->logPrefix($label) . sprintf('Timeout of %d s exceeded, command abandoned', $timeout));
         } elseif ($status === sshmanager_commandStatus::ConnectionLost) {
-            log::add(__CLASS__, 'warning', $this->logPrefix($label) . 'Connection lost during command');
+            log::add(__CLASS__, 'warning', $this->logPrefix($label) . 'Connection lost during command' . $disconnectReason);
         }
 
         return new sshmanager_commandResult($label, $status, $output, $errorOutput, $exitStatus, $duration);
@@ -643,7 +725,7 @@ class sshmanager extends eqLogic {
         try {
             $client = $this->getClient(true);
         } catch (sshmanager_exception $e) {
-            throw new ($e::class)($e->getMessage(), $e->getHostId(), $e->getHostName(), $operation, [], $e->getDebugLog(), $e->getPrevious());
+            throw new ($e::class)($e->getMessage(), $e->getHostId(), $e->getHostName(), $operation, [], $e->getPrevious());
         }
         /** @var SFTP $client */
         return $client;
@@ -654,9 +736,11 @@ class sshmanager extends eqLogic {
      * coupée ou dans un état inconnu est fermée.
      */
     private function transferFailure(string $operation, string $message, SFTP $sftp, \RuntimeException $previous): sshmanager_exception {
-        $exception = $this->failure(sshmanager_fileTransferException::class, $previous instanceof FileSystemException ? 'warning' : 'error', $message, $operation, [], $sftp, $previous);
+        $exception = $this->failure(sshmanager_fileTransferException::class, $previous instanceof FileSystemException ? 'warning' : 'error', $message, $operation, [], $previous);
         if (!($previous instanceof FileSystemException) || !$sftp->isConnected()) {
-            self::disconnectClient((int) $this->getId(), true);
+            self::disconnectClient((int) $this->getId(), true, true);
+        } else {
+            self::logSshDebug($sftp, $this->logPrefix($operation), true);
         }
         return $exception;
     }
@@ -829,8 +913,7 @@ class sshmanager extends eqLogic {
 
 /**
  * Échec d'une opération de SSH Manager, levé vers les plugins clients.
- * Le message est en anglais (diagnostic, jamais traduit : le plugin client affiche son propre texte) et sans
- * secret ; le journal détaillé de phpseclib est fourni à part.
+ * Le message est en anglais (diagnostic, jamais traduit : le plugin client affiche son propre texte).
  */
 abstract class sshmanager_exception extends RuntimeException {
     private ?int $hostId;
@@ -838,7 +921,6 @@ abstract class sshmanager_exception extends RuntimeException {
     private string|int $label;
     /** @var array<string|int, sshmanager_commandResult> */
     private array $results;
-    private string $debugLog;
 
     /**
      * @param array<string|int, sshmanager_commandResult> $results résultats déjà obtenus du lot en cours
@@ -849,7 +931,6 @@ abstract class sshmanager_exception extends RuntimeException {
         string $hostName = '',
         string|int $label = '',
         array $results = [],
-        string $debugLog = '',
         ?Throwable $previous = null
     ) {
         parent::__construct($message, 0, $previous);
@@ -857,7 +938,6 @@ abstract class sshmanager_exception extends RuntimeException {
         $this->hostName = $hostName;
         $this->label = $label;
         $this->results = $results;
-        $this->debugLog = $debugLog;
     }
 
     /**
@@ -885,13 +965,6 @@ abstract class sshmanager_exception extends RuntimeException {
      */
     public function getResults(): array {
         return $this->results;
-    }
-
-    /**
-     * Journal détaillé de phpseclib, pour le débogage.
-     */
-    public function getDebugLog(): string {
-        return $this->debugLog;
     }
 }
 

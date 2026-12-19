@@ -69,6 +69,18 @@ if (strpos($_branchSSHManager, 'stable') !== false) {
                     <input type="checkbox" class="configKey" data-l1key="refreshOnSave" />
                 </div>
             </div>
+            <div class="form-group">
+                <label class="col-lg-3 control-label">{{Débogage SSH}}
+                    <sup><i class="fas fa-question-circle tooltips" title="{{Écrit dans le log du plugin (niveau debug) le détail des connexions SSH, pour analyser un problème de connexion (journal de la librairie phpseclib)<br/>Simple : type et durée de chaque message SSH, à chaque fermeture de connexion<br/>Complet : contenu des messages SSH, après un échec ; peut contenir des données sensibles (commandes, résultats) et prendre beaucoup de place<br/>À désactiver une fois l'analyse terminée}}"></i></sup>
+                </label>
+                <div class="col-lg-2">
+                    <select class="configKey form-control" data-l1key="<?= sshmanager::CONFIG_SSH_DEBUG ?>">
+                        <option value="<?= sshmanager::SSH_DEBUG_OFF ?>">{{Désactivé}}</option>
+                        <option value="<?= sshmanager::SSH_DEBUG_SIMPLE ?>">{{Simple}}</option>
+                        <option value="<?= sshmanager::SSH_DEBUG_COMPLEX ?>">{{Complet}}</option>
+                    </select>
+                </div>
+            </div>
         </div>
     </fieldset>
 </form>

@@ -23,14 +23,15 @@ final class ConnectionTest extends SshManagerTestCase {
     public function testWrongPasswordIsAnAuthenticationFailure(): void {
         $host = HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_PASS'), 'mot-de-passe-faux');
         $target = SshTestEnv::get('SSH_TEST_USER_PASS') . '@' . SshTestEnv::get('SSH_TEST_HOST') . ':' . SshTestEnv::get('SSH_TEST_PORT');
-        $message = 'Authentication failed for ' . $target . ': check username, password or SSH key';
+        // Méthodes annoncées par le serveur : celles de sa configuration (ssh-test accepte la clé et le mot de passe),
+        // pas celles du compte.
+        $message = 'Authentication failed for ' . $target . ': check username, password or SSH key (server accepts: publickey, password)';
 
         try {
             \sshmanager::checkConnection($host->getId());
             $this->fail('sshmanager_authenticationException attendue');
         } catch (\sshmanager_authenticationException $exception) {
             $this->assertSame($message, $exception->getMessage());
-            $this->assertNotSame('', $exception->getDebugLog());
         }
         $this->assertSame(['[' . $host->getName() . '] ' . $message], $this->logMessages('sshmanager', 'error'));
     }

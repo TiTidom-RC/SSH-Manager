@@ -246,10 +246,11 @@ Each exception provides:
 | `getHostName()` | name of the host |
 | `getLabel()` | label of the command, or name of the operation (`uploadFile`, `readFile`, `downloadFile`) |
 | `getResults()` | results already obtained in the current batch (empty outside `executeCmds()`); the commands that were not run are not in it |
-| `getDebugLog()` | detailed log of the connection (phpseclib), with the host's secrets masked |
 | `getPrevious()` | original exception (phpseclib), if any |
 
-SSH Manager already writes every exception in its own log, once, where it occurs: your plugin does not need to log it again in detail.
+SSH Manager already writes every exception in its own log, once, where it occurs: your plugin does not need to log it again in detail. When the server sent a disconnection reason, it is added to the message (`(server: BY_APPLICATION Too many authentication failures)`). When authentication is refused, the message also gives the methods the server accepts (`(server accepts: publickey, password)`): those of the server configuration, not of the account.
+
+To analyse a connection problem on a user's system (unsupported algorithm, unusual SSH server…), ask for the SSH Manager log in debug with the plugin option *Débogage SSH* enabled: *Simple* writes the type and duration of each SSH packet at each connection close, *Complet* writes the content of the packets after a failure.
 
 Example:
 
