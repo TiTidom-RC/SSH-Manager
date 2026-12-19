@@ -56,6 +56,20 @@ try {
         ajax::success($result);
     }
 
+    // Fenêtre « Clés des serveurs » : oubli de la clé d'un équipement, ou de tous.
+    if (init('action') == 'forgetHostKey') {
+        $eqLogic = eqLogic::byId(init('id'));
+        if (!($eqLogic instanceof sshmanager)) {
+            throw new Exception(__('Equipement SSH introuvable', __FILE__));
+        }
+        $eqLogic->forgetHostKey();
+        ajax::success();
+    }
+
+    if (init('action') == 'forgetAllHostKeys') {
+        ajax::success(sshmanager::forgetAllHostKeys());
+    }
+
     if (init('action') == 'getTemplateCommands') {
         try {
             $commands = sshmanager::getTemplateCommands();

@@ -25,6 +25,7 @@ use phpseclib4\Crypt\PublicKeyLoader;
 use phpseclib4\Exception\ConnectionClosedException;
 use phpseclib4\Exception\FileSystemException;
 use phpseclib4\Exception\NoKeyLoadedException;
+use phpseclib4\Exception\NoSupportedAlgorithmsException;
 use phpseclib4\Exception\PasswordNeededException;
 use phpseclib4\Exception\SSHChannelExitSignalException;
 use phpseclib4\Net\SFTP;
@@ -50,7 +51,6 @@ class sshmanager extends eqLogic {
 
     const AUTH_METHOD_PASSWORD = 'password';
     const AUTH_METHOD_SSH_KEY = 'ssh-key';
-    const AUTH_METHOD_AGENT = 'agent';
     const DEFAULT_AUTH_METHOD = 'password';
 
     const DEFAULT_COMMAND_TIMEOUT = 30;
@@ -58,16 +58,7 @@ class sshmanager extends eqLogic {
     const CONNECT_TIMEOUT = 10;
     const DEFAULT_PORT = 22;
 
-    /** Mot-clé du mot de passe de l'hôte dans une commande : le seul secret qu'une commande peut utiliser. */
-    const PLACEHOLDER_PASSWORD = '#password#';
 
-    /** Option du plugin « Débogage SSH » (journal de phpseclib écrit dans le log, en debug). */
-    const CONFIG_SSH_DEBUG = 'sshDebug';
-    const SSH_DEBUG_OFF = 'off';
-    /** Type et durées de chaque paquet, écrits à la fermeture de chaque connexion. */
-    const SSH_DEBUG_SIMPLE = 'simple';
-    /** Contenu de chaque paquet, écrit seulement après un échec. */
-    const SSH_DEBUG_COMPLEX = 'complex';
 
     const CONST_TO_JS = [
         'CONFIG_USERNAME' => self::CONFIG_USERNAME,
@@ -80,7 +71,6 @@ class sshmanager extends eqLogic {
         'CONFIG_COMMAND_TIMEOUT' => self::CONFIG_COMMAND_TIMEOUT,
         'AUTH_METHOD_PASSWORD' => self::AUTH_METHOD_PASSWORD,
         'AUTH_METHOD_SSH_KEY' => self::AUTH_METHOD_SSH_KEY,
-        'AUTH_METHOD_AGENT' => self::AUTH_METHOD_AGENT,
     ];
 
     public function decrypt() {
@@ -329,9 +319,11 @@ class sshmanager extends eqLogic {
         if (self::$sshDebugLevel !== null) {
             return self::$sshDebugLevel;
         }
-        $level = match (config::byKey(self::CONFIG_SSH_DEBUG, __CLASS__, self::SSH_DEBUG_OFF)) {
-            self::SSH_DEBUG_SIMPLE => SSH2::LOG_SIMPLE,
-            self::SSH_DEBUG_COMPLEX => SSH2::LOG_COMPLEX,
+        $level = match (config::byKey('sshDebug', __CLASS__, 'off')) {
+            // Type et durées de chaque paquet, écrits à la fermeture de chaque connexion.
+            'simple' => SSH2::LOG_SIMPLE,
+            // Contenu de chaque paquet, écrit seulement après un échec.
+            'complex' => SSH2::LOG_COMPLEX,
             default => 0,
         };
         if ($level !== 0) {
@@ -517,7 +509,13 @@ class sshmanager extends eqLogic {
         $client = null;
         try {
             $client = $sftp ? new SFTP($host, $port, self::CONNECT_TIMEOUT) : new sshmanager_sshClient($host, $port, self::CONNECT_TIMEOUT);
+            // Avant l'authentification : ni mot de passe, ni clé, ni commande ne partent vers un serveur dont la clé a changé.
+            $this->checkHostKey($client, $host, $port);
             $authenticated = $client->login($username, $credential);
+        } catch (sshmanager_hostKeyException $e) {
+            // Déjà journalisée par checkHostKey().
+            self::closeQuietly($client);
+            throw $e;
         } catch (\RuntimeException $e) {
             $exception = $this->loggedException(sshmanager_connectionException::class, 'error', sprintf('Connection to %s:%d failed (phpseclib: %s)', $host, $port, $e->getMessage()) . self::serverDisconnectReason($client), previous: $e);
             self::logSshDebug($client, $this->logPrefix(), true);
@@ -544,6 +542,147 @@ class sshmanager extends eqLogic {
         $client->setTimeout($commandTimeout);
         log::add(__CLASS__, 'debug', $this->logPrefix() . "{$protocol} connection opened and authenticated");
         return $client;
+    }
+
+    /**
+     * Vérifie la clé du serveur avant l'authentification, comme le fichier known_hosts d'OpenSSH : enregistrée à la
+     * première connexion (ou après un changement d'adresse ou de port, ou après un oubli), elle est comparée à chaque
+     * connexion. Option « Vérification stricte des clés » cochée : une clé différente refuse la connexion, et le type
+     * de la clé enregistrée est demandé au serveur, pour qu'un serveur qui a plusieurs clés (ed25519, ECDSA, RSA)
+     * présente toujours la même. Décochée (par défaut) : une clé différente est enregistrée, avec un avertissement.
+     *
+     * @throws sshmanager_hostKeyException signature invalide ; en vérification stricte, clé différente ou type enregistré plus proposé par le serveur
+     * @throws \RuntimeException échec de connexion (phpseclib)
+     */
+    private function checkHostKey(SSH2 $client, string $host, int $port): void {
+        $recorded = $this->recordedHostKey();
+        $sameTarget = $recorded !== null && $recorded['host'] === $host && $recorded['port'] === $port;
+        $strict = config::byKey('strictHostKey', __CLASS__, '0') == '1';
+        if ($sameTarget && $strict) {
+            // Une clé RSA se signe en SHA-2 ou en SHA-1 (ssh-rsa) : même clé, trois noms d'algorithme.
+            $client->setPreferredAlgorithms(['hostkey' => $recorded['type'] === 'ssh-rsa' ? ['rsa-sha2-512', 'rsa-sha2-256', 'ssh-rsa'] : [$recorded['type']]]);
+        }
+
+        try {
+            $serverKey = $client->getServerPublicHostKey();
+        } catch (NoSupportedAlgorithmsException $e) {
+            // Seul l'algorithme de la clé du serveur est imposé : les autres échecs de négociation sont des échecs de connexion.
+            if (!$sameTarget || !$strict || stripos($e->getMessage(), 'host key') === false) {
+                throw $e;
+            }
+            throw $this->loggedException(
+                sshmanager_hostKeyException::class,
+                'error',
+                sprintf('Server host key changed for %s:%d: the server no longer offers a %s key (recorded: %s); connection refused before authentication', $host, $port, $recorded['type'], self::hostKeyFingerprint($recorded['key'])),
+                previous: $e
+            );
+        }
+        if ($serverKey === null) {
+            throw $this->loggedException(sshmanager_hostKeyException::class, 'error', sprintf('Server host key signature invalid for %s:%d: connection refused before authentication', $host, $port));
+        }
+
+        // Clé rendue par phpseclib : « <format de signature> <clé publique en base64> » ; le type est le premier champ de la clé.
+        $key = (string) substr($serverKey, (int) strpos($serverKey, ' ') + 1);
+        $blob = (string) base64_decode($key, true);
+        [$type] = Strings::unpackSSH2('s', $blob);
+        if ($sameTarget) {
+            if (hash_equals($recorded['key'], $key)) {
+                return;
+            }
+            $change = sprintf('Server host key changed for %s:%d: expected %s %s, received %s %s', $host, $port, $recorded['type'], self::hostKeyFingerprint($recorded['key']), $type, self::hostKeyFingerprint($key));
+            if ($strict) {
+                throw $this->loggedException(sshmanager_hostKeyException::class, 'error', $change . '; connection refused before authentication');
+            }
+            log::add(__CLASS__, 'warning', $this->logPrefix() . $change . '; new key recorded (strict host key checking disabled)');
+        }
+
+        config::save('hostKey::' . $this->getId(), [
+            'host' => $host,
+            'port' => $port,
+            'type' => $type,
+            'key' => $key,
+            'recordedAt' => date('Y-m-d H:i:s'),
+        ], __CLASS__);
+        if (!$sameTarget) {
+            log::add(__CLASS__, 'info', $this->logPrefix() . sprintf('Server host key recorded for %s:%d: %s %s', $host, $port, $type, self::hostKeyFingerprint($key)) . ($recorded !== null ? ' (address or port changed)' : ''));
+        }
+    }
+
+    /**
+     * Clé du serveur enregistrée pour cet hôte (configuration du plugin, clé hostKey::<ID de l'hôte> : adresse, port,
+     * type, clé publique en base64, date d'enregistrement), ou null s'il n'y en a pas. Lue sans le cache de config::byKey :
+     * « Oublier la clé » peut l'avoir retirée depuis un autre processus.
+     *
+     * @return array{host: string, port: int, type: string, key: string, recordedAt: string}|null
+     */
+    private function recordedHostKey(): ?array {
+        $recorded = config::byKey('hostKey::' . $this->getId(), __CLASS__, '', true);
+        if (!is_array($recorded) || !is_string($recorded['host'] ?? null) || !is_int($recorded['port'] ?? null)
+            || !is_string($recorded['type'] ?? null) || !is_string($recorded['key'] ?? null)) {
+            return null;
+        }
+        return [
+            'host' => $recorded['host'],
+            'port' => $recorded['port'],
+            'type' => $recorded['type'],
+            'key' => $recorded['key'],
+            'recordedAt' => (string) ($recorded['recordedAt'] ?? ''),
+        ];
+    }
+
+    /**
+     * Empreinte d'une clé publique, au format d'OpenSSH (ssh-keygen -l) : « SHA256: » suivi du hachage en base64.
+     */
+    private static function hostKeyFingerprint(string $key): string {
+        return 'SHA256:' . rtrim(base64_encode(hash('sha256', (string) base64_decode($key, true), true)), '=');
+    }
+
+    /**
+     * Clé du serveur enregistrée, pour la fenêtre « Clés des serveurs » : type, empreinte, adresse, port et date
+     * d'enregistrement ; null si aucune clé n'est enregistrée.
+     *
+     * @return array{type: string, fingerprint: string, host: string, port: int, recordedAt: string}|null
+     */
+    public function getHostKeyInfo(): ?array {
+        $recorded = $this->recordedHostKey();
+        if ($recorded === null) {
+            return null;
+        }
+        return [
+            'type' => $recorded['type'],
+            'fingerprint' => self::hostKeyFingerprint($recorded['key']),
+            'host' => $recorded['host'],
+            'port' => $recorded['port'],
+            'recordedAt' => $recorded['recordedAt'],
+        ];
+    }
+
+    /**
+     * Oublie la clé du serveur enregistrée (serveur réinstallé, clé changée volontairement) : la clé présentée à la
+     * connexion suivante sera enregistrée.
+     */
+    public function forgetHostKey(): void {
+        $recorded = $this->recordedHostKey();
+        config::remove('hostKey::' . $this->getId(), __CLASS__);
+        if ($recorded !== null) {
+            log::add(__CLASS__, 'info', $this->logPrefix() . sprintf('Server host key forgotten: %s %s; the key presented at the next connection will be recorded', $recorded['type'], self::hostKeyFingerprint($recorded['key'])));
+        }
+    }
+
+    /**
+     * Oublie la clé du serveur de tous les hôtes (infrastructure réinstallée).
+     *
+     * @return int nombre de clés oubliées
+     */
+    public static function forgetAllHostKeys(): int {
+        $forgotten = 0;
+        foreach (eqLogic::byType(__CLASS__) as $host) {
+            if ($host instanceof sshmanager && $host->getHostKeyInfo() !== null) {
+                $host->forgetHostKey();
+                $forgotten++;
+            }
+        }
+        return $forgotten;
     }
 
     private static function closeQuietly(?SSH2 $client): void {
@@ -631,7 +770,8 @@ class sshmanager extends eqLogic {
         ];
         $password = (string) $this->getConfiguration(self::CONFIG_PASSWORD);
         if ($this->getConfiguration(self::CONFIG_AUTH_METHOD, self::DEFAULT_AUTH_METHOD) === self::AUTH_METHOD_PASSWORD && $password !== '') {
-            $values[self::PLACEHOLDER_PASSWORD] = self::shellQuote($password);
+            // Le seul secret qu'une commande peut utiliser.
+            $values['#password#'] = self::shellQuote($password);
         }
         return $values;
     }
@@ -671,7 +811,7 @@ class sshmanager extends eqLogic {
                 continue;
             }
             // Le mot-clé est cherché dans la commande saisie, pas dans les valeurs de l'action.
-            if ($placeholders && str_contains($command, self::PLACEHOLDER_PASSWORD) && !isset($hostValues[self::PLACEHOLDER_PASSWORD])) {
+            if ($placeholders && str_contains($command, '#password#') && !isset($hostValues['#password#'])) {
                 log::add(__CLASS__, 'warning', $this->logPrefix($label) . 'Command rejected: #password# used but the host has no password (SSH key authentication)');
                 $results[$label] = new sshmanager_commandResult($label, sshmanager_commandStatus::Rejected, '', '', null, 0.0);
                 continue;
@@ -990,7 +1130,8 @@ class sshmanager extends eqLogic {
     public function preRemove() {
         // Close SSH and SFTP connections before removing the equipment
         $this->internalCloseConnection();
-        
+        config::remove('hostKey::' . $this->getId(), __CLASS__);
+
         // Remove cron jobs
         $cron = cron::byClassAndFunction(__CLASS__, 'cronEqLogic', array('SSHManager_Id' => intval($this->getId())));
         if (is_object($cron)) {
@@ -1336,6 +1477,8 @@ class sshmanagerCmd extends cmd {
         $eqLogic = $this->getEqLogic();
         try {
             $result = $eqLogic->executePluginCmd($this, is_array($_options) ? $_options : []);
+        } catch (sshmanager_hostKeyException $e) {
+            throw new Exception(sprintf(__("Connexion refusée : la clé du serveur SSH ne correspond pas à celle enregistrée. Si l'équipement distant a été réinstallé, oubliez sa clé dans « Clés des serveurs », sur la page du plugin (%s)", __FILE__), $e->getMessage()), 0, $e);
         } catch (sshmanager_exception $e) {
             // Déjà journalisée ; message traduit pour l'interface, avec le message de SSH Manager en détail.
             throw new Exception(sprintf(__('Exécution de la commande SSH impossible (%s)', __FILE__), $e->getMessage()), 0, $e);

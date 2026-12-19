@@ -20,8 +20,7 @@
     // DOM Selectors constants (better minification + no string repetition + immutable)
     const SELECTORS = Object.freeze({
         TABLE_CMD: '#table_cmd',
-        EQ_ID: '.eqLogicAttr[data-l1key=id]',
-        PAGE_CONTAINER: '#div_pageContainer'
+        EQ_ID: '.eqLogicAttr[data-l1key=id]'
     });
 
     /**
@@ -47,8 +46,8 @@
             </select>
         `;
 
-        const tr = `
-            <tr class="cmd" data-cmd_id="${init(_cmd.id)}">
+        // Cellules de la ligne ; la ligne elle-même (tr.cmd) est créée plus bas.
+        const cells = `
                 <!-- ID -->
                 <td class="hidden-xs">
                     <span class="cmdAttr" data-l1key="id"></span>
@@ -134,13 +133,11 @@
                     ` : ''}
                     <i class="fas fa-minus-circle pull-right cmdAction cursor" data-action="remove" title="{{Supprimer la commande}}"></i>
                 </td>
-            </tr>
         `;
 
-        // Create and configure row element (optimal: Object.assign for batch properties)
         const newRow = Object.assign(document.createElement('tr'), {
             className: 'cmd',
-            innerHTML: tr
+            innerHTML: cells
         });
         newRow.setAttribute('data-cmd_id', init(_cmd.id));
         
@@ -148,11 +145,8 @@
         const tableBody = document.querySelector(`${SELECTORS.TABLE_CMD} tbody`);
         if (!tableBody) return console.error('Table body not found');
         
+        // setJeeValues (plus bas) déclenche le changement de chaque champ, qui affiche les options selon le type.
         tableBody.appendChild(newRow);
-
-        if (isset(_cmd.configuration.cmdType)) {
-            newRow.querySelector('.cmdAttr[data-l1key="configuration"][data-l2key="cmdType"]').dispatchEvent(new Event('change'));
-        }
 
         // Cache eqLogic ID to avoid multiple DOM queries
         const eqLogicIdElement = document.querySelector(SELECTORS.EQ_ID);
@@ -173,20 +167,9 @@
         })
     }
 
-    // Event delegation pour openLocation (global, attaché une seule fois)
-    if (!window.sshManagerOpenLocationAttached) {
-        window.sshManagerOpenLocationAttached = true;
-        
-        document.addEventListener('click', (event) => {
-            const target = event.target.closest('.pluginAction[data-action=openLocation]');
-            if (target) {
-                event.preventDefault();
-                window.open(target.getAttribute('data-location'), '_blank', null);
-            }
-        });
-    }
-
-    document.querySelector(SELECTORS.PAGE_CONTAINER).addEventListener("change", function(event) {
+    // Gestionnaires de la page : nommés, retirés puis reposés à chaque exécution du script, et retirés par le Core au
+    // changement de page (registerEvent).
+    document.body.unRegisterEvent('change', 'sshmanagerPageChange').registerEvent('change', function sshmanagerPageChange(event) {
         if (event.target.classList.contains("cmdAttr") && event.target.getAttribute("data-l1key") === "type") {
             const tr = event.target.closest("tr");
             const type = event.target.value;
@@ -262,13 +245,8 @@
                 jeedomUtils.showAlert({ message: error.message, level: 'danger' })
             },
             success: function (data) {
-                if (data.state != 'ok') {
-                    jeedomUtils.showAlert({
-                        title: "SSH Manager - UsedBy",
-                        message: "Error :: Retrieving children eqLogic !",
-                        level: 'warning',
-                        emptyBefore: false
-                    });
+                if (data.state !== 'ok') {
+                    jeedomUtils.showAlert({ title: 'SSH Manager', message: data.result, level: 'warning', emptyBefore: false });
                     return;
                 }
                 document.getElementById('div_eqLogicList').innerHTML = data.result;
@@ -290,8 +268,24 @@
         }
     }
 
-    document.querySelector(SELECTORS.PAGE_CONTAINER).addEventListener("click", function(event) {
-        if (event.target.classList.contains("btnTemplateCmds")) {
+    document.body.unRegisterEvent('click', 'sshmanagerPageClick').registerEvent('click', function sshmanagerPageClick(event) {
+        const locationTarget = event.target.closest('.pluginAction[data-action=openLocation]');
+        if (locationTarget) {
+            event.preventDefault();
+            window.open(locationTarget.getAttribute('data-location'), '_blank', null);
+            return;
+        }
+        if (event.target.closest('.pluginAction[data-action=openHostKeys]')) {
+            jeeDialog.dialog({
+                id: 'md_sshmanagerHostKeys',
+                title: '{{Clés des serveurs}}',
+                contentUrl: 'index.php?v=d&plugin=sshmanager&modal=mod.hostkeys',
+                width: '70%',
+                height: '65%',
+            });
+            return;
+        }
+        if (event.target.closest('.btnTemplateCmds')) {
             jeeDialog.dialog({
                 id: 'mod_commands',
                 title: '{{Commandes SSH (SSH Manager)}}',
@@ -314,12 +308,7 @@
                                 let new_subtype = response.querySelector('.cmdAttr[data-l1key="subtype"]').value;
 
                                 if (new_name === '' || new_cmd === '' || new_type === '' || new_subtype === '') {
-                                    jeedomUtils.showAlert({
-                                        title: "SSH Manager - Commands",
-                                        message: "Error :: Please select a valid command !",
-                                        level: 'warning',
-                                        emptyBefore: false
-                                    });
+                                    jeedomUtils.showAlert({ title: 'SSH Manager', message: '{{Veuillez sélectionner une commande}}', level: 'warning', emptyBefore: false });
                                     return
                                 }
 
@@ -332,14 +321,9 @@
                                         'ssh-command': new_cmd
                                     }
                                 });
-                                modifyWithoutSave = true;
+                                jeeFrontEnd.modifyWithoutSave = true;
 
-                                jeedomUtils.showAlert({
-                                    title: "SSH Manager - Commands",
-                                    message: "Selected Command (Name, Command) :: " + new_name + " :: " + new_cmd,
-                                    level: 'success',
-                                    emptyBefore: false
-                                });
+                                jeedomUtils.showAlert({ title: 'SSH Manager', message: "{{Commande ajoutée : pensez à sauvegarder l'équipement}} (" + new_name + ')', level: 'success', emptyBefore: false });
                                 jeeDialog.get('#mod_commands').destroy()
                             }
                         }
@@ -348,13 +332,7 @@
                         label: '{{Annuler}}',
                         className: 'warning',
                         callback: {
-                            click: function (event) {
-                                jeedomUtils.showAlert({
-                                    title: "SSH Manager - Commands",
-                                    message: "Ajout de commande :: Action annulée",
-                                    level: 'warning',
-                                    emptyBefore: false
-                                });
+                            click: function () {
                                 jeeDialog.get('#mod_commands').destroy()
                             }
                         }
@@ -364,14 +342,8 @@
         }
     });
 
-    // Expose functions globally for Jeedom to call them
-    // These MUST be exposed every time, not just on first init
+    // Appelées par le Core ; à exposer à chaque exécution : le Core les remet à undefined à chaque changement de page.
     window.addCmdToTable = addCmdToTable;
     window.printEqLogic = printEqLogic;
-    
-    // Flag to prevent multiple event attachments (SPA protection)
-    // This is placed AFTER function exports to ensure functions are always available
-    if (window.sshManagerInit) return;
-    window.sshManagerInit = true;
 
 })();

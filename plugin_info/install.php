@@ -72,6 +72,7 @@ function sshmanager_update() {
     try {
         $pathsToRemove = array(
             // Accepte fichiers ET répertoires (rm -rf) — ajouter ici les chemins à supprimer à chaque mise à jour
+            $pluginDir . '/desktop/js/mod.add.sshmanager.js',
         );
         $cleanupRemoved = 0;
         $cleanupErrors = 0;

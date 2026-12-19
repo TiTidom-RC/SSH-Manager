@@ -1,0 +1,83 @@
+<?php
+
+/* This file is part of Jeedom.
+ *
+ * Jeedom is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Jeedom is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Jeedom. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+if (!isConnect('admin')) {
+    throw new Exception('{{401 - Accès non autorisé}}');
+}
+
+// Une ligne par équipement SSH Manager, avec la clé du serveur enregistrée (null si aucune).
+$hosts = [];
+foreach (eqLogic::byType('sshmanager') as $eqLogic) {
+    $hosts[] = [
+        'id' => (int) $eqLogic->getId(),
+        'name' => $eqLogic->getHumanName(),
+        'link' => $eqLogic->getLinkToConfiguration(),
+        'hostKey' => $eqLogic->getHostKeyInfo(),
+    ];
+}
+$strict = config::byKey('strictHostKey', 'sshmanager', '0') == '1';
+?>
+<style>
+.sshm-hostkeys-table { width:100%; border-collapse:collapse; font-size:.92em; table-layout:fixed; }
+.sshm-hostkeys-table th { padding:6px 10px; text-align:left; background:rgba(52,152,219,0.08); border-bottom:2px solid rgba(52,152,219,0.3); font-weight:600; white-space:nowrap; }
+.sshm-hostkeys-table td { padding:5px 10px; border-bottom:1px solid rgba(128,128,128,.12); vertical-align:middle; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sshm-hostkeys-table tr:hover td { background:rgba(128,128,128,.05); }
+.sshm-hostkeys-table th:nth-child(2) { width:150px; }
+.sshm-hostkeys-table th:nth-child(3) { width:140px; }
+.sshm-hostkeys-table th:nth-child(4) { width:34%; }
+.sshm-hostkeys-table th:nth-child(5) { width:140px; }
+.sshm-hostkeys-table th:last-child { width:70px; text-align:right; }
+.sshm-hostkeys-table td:last-child { text-align:right; }
+.sshm-hostkeys-fingerprint { font-family:monospace; font-size:.9em; letter-spacing:.03em; }
+.sshm-hostkeys-none { color:rgba(128,128,128,.7); font-style:italic; }
+.sshm-hostkeys-badge { display:inline-block; padding:2px 8px; border-radius:10px; font-size:.88em; font-weight:600; }
+.sshm-hostkeys-badge.enabled { background:rgba(39,174,96,.18); color:#3dba76; }
+.sshm-hostkeys-badge.disabled { background:rgba(243,156,18,.18); color:var(--al-warning-color, #f39c12); }
+</style>
+
+<div style="padding:4px 4px 0 4px;">
+    <div style="margin:0 0 12px 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span class="text-muted" style="flex:1;min-width:200px;">
+            <i class="fas fa-info-circle"></i> {{La clé de chaque équipement distant est enregistrée à la première connexion, puis comparée à chaque connexion. Oubliez la clé d'un équipement réinstallé : la nouvelle sera enregistrée à la connexion suivante.}}
+            <br>{{Vérification stricte des clés (configuration du plugin)}} :
+            <?php if ($strict) { ?>
+                <span class="sshm-hostkeys-badge enabled">{{activée}}</span> {{une clé différente refuse la connexion}}
+            <?php } else { ?>
+                <span class="sshm-hostkeys-badge disabled">{{désactivée}}</span> {{une clé différente est enregistrée, avec un avertissement dans le log}}
+            <?php } ?>
+        </span>
+        <a class="btn btn-danger btn-sm" id="bt_sshmanagerForgetAllHostKeys"><i class="fas fa-trash-alt"></i> {{Oublier toutes les clés}}</a>
+    </div>
+    <table class="sshm-hostkeys-table">
+        <thead>
+            <tr>
+                <th>{{Équipement}}</th>
+                <th>{{Adresse}}</th>
+                <th>{{Type}}</th>
+                <th>{{Empreinte}}</th>
+                <th>{{Enregistrée le}}</th>
+                <th>{{Actions}}</th>
+            </tr>
+        </thead>
+        <tbody id="sshmanager_hostKeysBody"></tbody>
+    </table>
+</div>
+<?php include_file('desktop', 'mod.hostkeys', 'js', 'sshmanager'); ?>
+<script>
+initHostKeys(<?= json_encode($hosts, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>);
+</script>
