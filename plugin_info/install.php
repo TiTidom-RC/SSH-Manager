@@ -18,6 +18,24 @@
 
 require_once dirname(__FILE__) . '/../../../core/php/core.inc.php';
 
+/**
+ * Valeurs par défaut de la configuration du plugin, écrites seulement si la clé est vide.
+ * Appelée à l'installation et à la mise à jour.
+ */
+function sshmanager_initDefaultConfig(): void {
+    $defaults = array(
+        'refreshOnSave'    => '1',
+        'disableUpdateMsg' => '0',
+        'strictHostKey'    => '0',
+        'sshDebug'         => 'off',
+    );
+    foreach ($defaults as $key => $value) {
+        if (config::byKey($key, 'sshmanager') == '') {
+            config::save($key, $value, 'sshmanager');
+        }
+    }
+}
+
 function sshmanager_install() {
     // Get Plugin Version from plugin_info/info.json
     $pluginVersion = sshmanager::getPluginVersion();
@@ -30,13 +48,7 @@ function sshmanager_install() {
     message::removeAll('sshmanager');
     message::add('sshmanager', 'Installation du plugin SSH Manager :: v' . $pluginVersion, 'install');
 
-    // Init des valeurs par défaut
-    if (config::byKey('refreshOnSave', 'sshmanager') == '') {
-        config::save('refreshOnSave', '1', 'sshmanager');
-    }
-    if (config::byKey('disableUpdateMsg', 'sshmanager') == '') {
-        config::save('disableUpdateMsg', '0', 'sshmanager');
-    }
+    sshmanager_initDefaultConfig();
 }
 
 function sshmanager_update() {
@@ -53,13 +65,7 @@ function sshmanager_update() {
         message::add('sshmanager', 'Mise à jour du plugin SSH Manager :: v' . $pluginVersion, 'update');
     }
 
-    // Init des valeurs par défaut
-    if (config::byKey('refreshOnSave', 'sshmanager') == '') {
-        config::save('refreshOnSave', '1', 'sshmanager');
-    }
-    if (config::byKey('disableUpdateMsg', 'sshmanager') == '') {
-        config::save('disableUpdateMsg', '0', 'sshmanager');
-    }
+    sshmanager_initDefaultConfig();
 
     /* Ménage dans les répertoires du plugin si besoin */
     $pluginDir = dirname(__DIR__);

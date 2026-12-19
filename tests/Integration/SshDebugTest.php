@@ -26,7 +26,7 @@ final class SshDebugTest extends SshManagerTestCase {
     }
 
     private static function enable(string $level): void {
-        \config::save(\sshmanager::CONFIG_SSH_DEBUG, $level, 'sshmanager');
+        \config::save('sshDebug', $level, 'sshmanager');
     }
 
     /**
@@ -50,7 +50,7 @@ final class SshDebugTest extends SshManagerTestCase {
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
     public function testSimpleLevelIsWrittenAtEachCloseWithoutContent(): void {
-        self::enable(\sshmanager::SSH_DEBUG_SIMPLE);
+        self::enable('simple');
         $host = self::host();
 
         $this->runCommand($host, 'echo contenu-a-ne-pas-journaliser');
@@ -73,7 +73,7 @@ final class SshDebugTest extends SshManagerTestCase {
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
     public function testComplexLevelIsWrittenOnlyAfterAFailure(): void {
-        self::enable(\sshmanager::SSH_DEBUG_COMPLEX);
+        self::enable('complex');
         $host = self::host();
 
         $this->runCommand($host, 'echo succes');
@@ -107,7 +107,7 @@ final class SshDebugTest extends SshManagerTestCase {
     #[PreserveGlobalState(false)]
     public function testConstantAlreadyDefinedByAnotherPluginDisablesTheLog(): void {
         define('NET_SSH2_LOGGING', SSH2::LOG_COMPLEX);
-        self::enable(\sshmanager::SSH_DEBUG_SIMPLE);
+        self::enable('simple');
         $host = self::host();
 
         $this->runCommand($host, 'true');

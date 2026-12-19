@@ -27,7 +27,6 @@
     // Authentication method values (user choices)
     const AUTH_METHOD_PASSWORD = window.AUTH_METHOD_PASSWORD || 'password';
     const AUTH_METHOD_SSH_KEY = window.AUTH_METHOD_SSH_KEY || 'ssh-key';
-    const AUTH_METHOD_AGENT = window.AUTH_METHOD_AGENT || 'agent';
 
     // DOM Selectors constants (better minification + no string repetition + immutable)
     const SELECTORS = Object.freeze({
@@ -98,9 +97,8 @@
                 remotePwd.style.display = 'none';
                 remoteKey.style.display = 'block';
                 break;
-            case AUTH_METHOD_AGENT:
             default:
-                // Hide both for agent or unknown methods
+                // Hide both for unknown methods
                 remotePwd.style.display = 'none';
                 remoteKey.style.display = 'none';
         }

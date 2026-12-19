@@ -234,7 +234,7 @@ RuntimeException
 └── sshmanager_exception (abstract)
     ├── sshmanager_configurationException   unknown host, address, username or secret not configured, invalid port or timeout, unsupported authentication method
     ├── sshmanager_connectionException      host unreachable, connection refused, connection timeout, not an SSH server, protocol error
-    │   └── sshmanager_hostKeyException     the server's host key differs from the one recorded for the host
+    │   └── sshmanager_hostKeyException     the server's host key differs from the one recorded for the host, with the plugin option Vérification stricte des clés enabled (connection refused before authentication)
     ├── sshmanager_authenticationException  credentials refused, unreadable or encrypted key without passphrase, not a private key
     └── sshmanager_fileTransferException    local or remote file missing, insufficient rights, transfer interrupted
 ```
@@ -251,6 +251,8 @@ Each exception provides:
 | `getPrevious()` | original exception (phpseclib), if any |
 
 SSH Manager already writes every exception in its own log, once, where it occurs: your plugin does not need to log it again in detail. When the server sent a disconnection reason, it is added to the message (`(server: BY_APPLICATION Too many authentication failures)`). When authentication is refused, the message also gives the methods the server accepts (`(server accepts: publickey, password)`): those of the server configuration, not of the account.
+
+SSH Manager checks the server's host key before authenticating, like OpenSSH with its `known_hosts` file: the key is recorded at the first connection to a host (and again after a change of address or port), then compared at every connection. By default, a different key is recorded with a warning in the log. With the plugin option *Vérification stricte des clés* enabled, a different key throws `sshmanager_hostKeyException`, before any password, key or command is sent; only the user can then accept the new key, in the *Clés des serveurs* window of the plugin page. Your plugin cannot and should not bypass this check.
 
 To analyse a connection problem on a user's system (unsupported algorithm, unusual SSH server…), ask for the SSH Manager log in debug with the plugin option *Débogage SSH* enabled: *Simple* writes the type and duration of each SSH packet at each connection close, *Complet* writes the content of the packets after a failure.
 

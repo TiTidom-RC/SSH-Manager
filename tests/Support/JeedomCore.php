@@ -133,6 +133,11 @@ class config {
     public static function save($_key, $_value, $_plugin = 'core'): void {
         JeedomCoreFake::$config[$_plugin][$_key] = $_value;
     }
+
+    public static function remove(string $_key, string $_plugin = 'core'): bool {
+        unset(JeedomCoreFake::$config[$_plugin][$_key]);
+        return true;
+    }
 }
 
 class eqLogic {

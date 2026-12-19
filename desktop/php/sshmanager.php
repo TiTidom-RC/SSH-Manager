@@ -49,6 +49,11 @@ $eqLogics = eqLogic::byType($plugin->getId());
                         <br>
                         <span style="color:var(--txt-color)">{{Configuration}}</span>
                     </div>
+                    <div class="cursor pluginAction logoSecondary" data-action="openHostKeys">
+                        <i class="fas fa-key"></i>
+                        <br>
+                        <span style="color:var(--txt-color)">{{Clés des serveurs}}</span>
+                    </div>
                     <div class="cursor pluginAction logoSecondary" data-action="openLocation" data-location="<?= $plugin->getDocumentation() ?>">
                         <i class="fas fa-book icon_blue"></i>
                         <br>
