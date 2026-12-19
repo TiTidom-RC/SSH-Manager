@@ -133,12 +133,19 @@ final class CommandTest extends SshManagerTestCase {
         $this->assertTrue($this->runCommand($this->host, 'test -f ' . escapeshellarg($this->marker . '-injection'))->isSuccess());
     }
 
-    public function testEmptyMessageAndTitleAreRejected(): void {
+    public function testEmptyMessageAndTitleAreRejectedWithoutConnecting(): void {
         $cmd = $this->command('action', 'message', 'echo #message#');
 
-        $this->expectException(\Exception::class);
-        $this->expectExceptionMessage('Le message et le sujet ne peuvent pas être vides');
-
-        $cmd->execute(['title' => '', 'message' => '']);
+        try {
+            $cmd->execute(['title' => '', 'message' => '']);
+            $this->fail('Exception attendue');
+        } catch (\Exception $exception) {
+            $this->assertSame('La commande SSH a été refusée, sans être lancée (voir le log du plugin)', $exception->getMessage());
+        }
+        $this->assertSame(
+            ['[' . $this->host->getName() . '][commande de test] Command rejected: empty message and title'],
+            $this->logMessages('sshmanager', 'warning')
+        );
+        $this->assertSame([], $this->logMessagesContaining('Opening SSH connection'), 'aucune connexion ouverte');
     }
 }

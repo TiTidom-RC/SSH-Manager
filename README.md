@@ -174,10 +174,11 @@ public static function getRemoteHosts(): array {}
  *
  * @param array<string|int, string> $commands label => shell command
  * @param ?int $timeout timeout of each command, in seconds; the host's Timeout setting if null
+ * @param bool $placeholders replace the host placeholders (#password#, #username#, #host#, #port#)
  * @return array<string|int, sshmanager_commandResult> results, with the keys of $commands
  * @throws sshmanager_exception
  */
-public static function executeCmds(int $hostId, array $commands, ?int $timeout = null): array {}
+public static function executeCmds(int $hostId, array $commands, ?int $timeout = null, bool $placeholders = false): array {}
 ```
 
 Example:
@@ -198,6 +199,7 @@ if ($results['uptime']->isSuccess()) {
 - **Empty batch**: `[]` returns `[]`, without opening a connection.
 - **Timeout of each command**: the `$timeout` argument (at least 1 second), otherwise the *Timeout* setting of the host (30 s by default). Arguments after `$commands` can be given by name: `sshmanager::executeCmds($hostId, $commands, timeout: 5)`. Opening and authenticating the connection has its own fixed timeout of 10 s.
 - **Output**: returned as is, only without its final line break. Remove spaces or line breaks yourself if your use needs it (`trim()`, `explode("\n", ...)`).
+- **Placeholders** (`placeholders: true`): for commands **typed by the user** of your plugin (custom commands), SSH Manager replaces `#password#`, `#username#`, `#host#` and `#port#` with the values of the host, each one already quoted for the shell (`echo #password# | sudo -S -p '' apt update`). The password never reaches your plugin, and the log of SSH Manager shows the command with its placeholders, never their values. A command that uses `#password#` on a host without password (SSH key) is not run (`Rejected`). Never enable it for the commands of your own plugin: a `#password#` in them, or in a value inserted into them, would be replaced. Off by default.
 
 #### Command results
 
@@ -219,7 +221,7 @@ Each result is a read-only `sshmanager_commandResult`:
 | `sshmanager_commandStatus::Completed` | the command ran to its end; its exit status is in `exitStatus` | the batch goes on |
 | `sshmanager_commandStatus::TimedOut` | the timeout was exceeded; `output` holds what was received until then | the connection is closed, the next command opens a new one |
 | `sshmanager_commandStatus::ConnectionLost` | the connection was lost during the command | the next command opens a new connection; the lost command is never run again (it may have had an effect) |
-| `sshmanager_commandStatus::Rejected` | not run: empty command, or not a string | the batch goes on |
+| `sshmanager_commandStatus::Rejected` | not run: empty command, not a string, or `#password#` on a host without password (with `placeholders: true`) | the batch goes on |
 
 A non-zero exit status is not an error of SSH Manager: it is information about the command (`grep -c` returns 1 when it counts nothing), for your plugin to interpret. A timed-out command may still be running on the host, or may have been partly executed: do not rely on its effect.
 
@@ -344,7 +346,7 @@ Close the connections when your plugin is done, so that they do not stay open un
 
 | SSH Manager 1.x | SSH Manager 2.0 |
 | --- | --- |
-| `executeCmds($hostId, $commands, $cmdName)`: string or array of strings in, string or array of strings out | `executeCmds(int $hostId, array $commands, ?int $timeout = null)`: array in, array of `sshmanager_commandResult` out; the keys replace `$cmdName` |
+| `executeCmds($hostId, $commands, $cmdName)`: string or array of strings in, string or array of strings out | `executeCmds(int $hostId, array $commands, ?int $timeout = null, bool $placeholders = false)`: array in, array of `sshmanager_commandResult` out; the keys replace `$cmdName` |
 | `checkSSHConnection($hostId)`: `bool` | `checkConnection(int $hostId)`: throws an exception on failure |
 | `checkSFTPConnection($hostId)` | removed: SFTP is checked when a file is transferred |
 | `sendFile($hostId, $localFile, $remoteFile, $resume)`: `bool` | `uploadFile(...)`: throws an exception on failure |

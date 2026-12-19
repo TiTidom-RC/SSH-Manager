@@ -31,7 +31,7 @@ Une même erreur a donc deux textes, un par lecteur : dans l'interface, « La co
 
 - **Une phrase entière par message**, les variables insérées par `sprintf` ; jamais de morceaux de phrase collés dans un texte traduit (sa clé de traduction doit rester une phrase entière).
 - **Repères jamais traduits** dans chaque ligne de journal : `[hôte][libellé]` (`logPrefix()`), étiquette entre crochets (`[VERSION]`, `[CLEANUP]`, `[RefreshAllInfo]`…).
-- **Une exception n'est journalisée qu'une fois**, là où elle est levée (`failure()`, qui journalise aussi la classe de l'exception d'origine en debug : `Original exception: …`) ; qui l'attrape ne la réécrit pas.
+- **Une exception n'est journalisée qu'une fois**, là où elle est levée (`loggedException()`, qui journalise aussi la classe de l'exception d'origine en debug : `Original exception: …`) ; qui l'attrape ne la réécrit pas.
 - **Niveaux** : `error` pour une panne (connexion, authentification ; elle déclenche les alertes Jeedom), `warning` pour une demande à revoir (configuration incomplète, hôte introuvable, commande rejetée) ou un échec qui ne concerne qu'une commande (délai dépassé, connexion perdue, code de retour non nul), `info` pour un événement utile, `debug` pour le détail.
 - Les fichiers `core/i18n/*.json` sont générés par GitHub Actions (`translations.yml`) à partir des `{{…}}` et des `__()` : ne jamais les éditer.
 

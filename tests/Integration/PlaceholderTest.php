@@ -1,0 +1,102 @@
+<?php
+
+namespace SshManager\Tests\Integration;
+
+use SshManager\Tests\Support\HostFactory;
+use SshManager\Tests\Support\SshManagerTestCase;
+use SshManager\Tests\Support\SshTestEnv;
+
+/**
+ * Mots-clés de l'hôte dans les commandes (#password#, #username#, #host#, #port#) : remplacés par leur valeur
+ * protégée pour le shell, dans les commandes du plugin, et dans executeCmds() seulement avec placeholders: true.
+ * Le log montre toujours la commande avec ses mots-clés. Une valeur d'action (#message#…) n'est jamais
+ * interprétée comme un mot-clé.
+ */
+final class PlaceholderTest extends SshManagerTestCase {
+    private string $marker;
+
+    protected function setUp(): void {
+        parent::setUp();
+        $this->requireSshTarget();
+        $this->marker = '/tmp/sshm-placeholder-' . bin2hex(random_bytes(4));
+    }
+
+    private static function passwordHost(): \sshmanager {
+        return HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_PASS'), SshTestEnv::get('SSH_TEST_PASSWORD_PASS'));
+    }
+
+    private static function command(\sshmanager $host, string $type, string $subType, string $sshCommand): \sshmanagerCmd {
+        $cmd = new \sshmanagerCmd();
+        $cmd->setName('commande de test');
+        $cmd->setEqLogic_id($host->getId());
+        $cmd->setType($type);
+        $cmd->setSubType($subType);
+        $cmd->setConfiguration('ssh-command', $sshCommand);
+        $cmd->save();
+        return $cmd;
+    }
+
+    private function assertNotInLogs(string $secret): void {
+        foreach (\JeedomCoreFake::$logs as $entry) {
+            $this->assertStringNotContainsString($secret, $entry['message']);
+        }
+    }
+
+    public function testHostPlaceholdersInAnInfoCommand(): void {
+        $host = self::passwordHost();
+        $cmd = self::command($host, 'info', 'string', "printf '%s %s %s' #username# #host# #port#");
+
+        $expected = SshTestEnv::get('SSH_TEST_USER_PASS') . ' ' . SshTestEnv::get('SSH_TEST_HOST') . ' ' . SshTestEnv::get('SSH_TEST_PORT');
+        $this->assertSame($expected, $cmd->execute());
+        $cmd->refreshInfo();
+        $this->assertSame($expected, $cmd->getLastValue(), 'rafraîchissement : mêmes mots-clés');
+        $this->assertCount(2, $this->logMessagesContaining("Command: printf '%s %s %s' #username# #host# #port#", 'sshmanager', 'debug'));
+    }
+
+    public function testPasswordIsSentToSudoButNeverLogged(): void {
+        $password = SshTestEnv::get('SSH_TEST_PASSWORD_SUDO');
+        $host = HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_SUDO'), $password);
+        $cmd = self::command($host, 'info', 'string', "echo #password# | sudo -S -p '' id -un");
+
+        $this->assertSame('root', $cmd->execute());
+        $this->assertCount(1, $this->logMessagesContaining("Command: echo #password# | sudo -S -p '' id -un", 'sshmanager', 'debug'));
+        $this->assertNotInLogs($password);
+    }
+
+    public function testActionValueIsNeverReadAsAPlaceholder(): void {
+        $host = self::passwordHost();
+        $cmd = self::command($host, 'action', 'message', 'printf %s "#message#" > ' . $this->marker);
+
+        $this->assertTrue($cmd->execute(['title' => '', 'message' => '#password# #host#']));
+
+        $this->assertSame('#password# #host#', $this->runCommand($host, 'cat ' . $this->marker . '; rm -f ' . $this->marker)->output);
+        $this->assertNotInLogs(SshTestEnv::get('SSH_TEST_PASSWORD_PASS'));
+    }
+
+    public function testPasswordPlaceholderOnAKeyHostIsRejected(): void {
+        $host = HostFactory::keyHost(SshTestEnv::get('SSH_TEST_USER_KEY'), SshTestEnv::get('SSH_TEST_KEY_ED25519'));
+        $cmd = self::command($host, 'info', 'string', 'echo #password#');
+
+        try {
+            $cmd->execute();
+            $this->fail('Exception attendue');
+        } catch (\Exception $exception) {
+            $this->assertSame('La commande SSH a été refusée, sans être lancée (voir le log du plugin)', $exception->getMessage());
+        }
+        $this->assertSame(
+            ['[' . $host->getName() . '][commande de test] Command rejected: #password# used but the host has no password (SSH key authentication)'],
+            $this->logMessages('sshmanager', 'warning')
+        );
+        $this->assertSame([], $this->logMessagesContaining('Opening SSH connection'), 'aucune connexion ouverte');
+    }
+
+    public function testExecuteCmdsReplacesPlaceholdersOnlyWhenAsked(): void {
+        $host = self::passwordHost();
+
+        $kept = \sshmanager::executeCmds($host->getId(), ['brut' => "printf %s '#username#'"]);
+        $replaced = \sshmanager::executeCmds($host->getId(), ['mot-clé' => 'printf %s #username#'], placeholders: true);
+
+        $this->assertSame('#username#', $kept['brut']->output);
+        $this->assertSame(SshTestEnv::get('SSH_TEST_USER_PASS'), $replaced['mot-clé']->output);
+    }
+}
