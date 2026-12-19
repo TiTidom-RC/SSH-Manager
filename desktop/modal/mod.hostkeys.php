@@ -60,15 +60,19 @@ $strict = config::byKey('strictHostKey', 'sshmanager', '0') == '1';
 .sshm-hostkeys-table th:last-child { background:linear-gradient(rgba(52,152,219,0.08), rgba(52,152,219,0.08)) var(--bg-modal-color); }
 .sshm-hostkeys-fingerprint { font-family:monospace; font-size:.9em; letter-spacing:.03em; }
 .sshm-hostkeys-none { color:rgba(128,128,128,.7); font-style:italic; }
+/* Pastille d'état de la vérification stricte : fond presque plein et texte blanc, lisibles dans les deux thèmes */
+.sshm-hostkeys-badge { display:inline-block; padding:2px 8px; border-radius:10px; font-size:.88em; font-weight:600; color:#fff; }
+.sshm-hostkeys-badge.enabled { background:rgba(39,174,96,.85); }
+.sshm-hostkeys-badge.disabled { background:rgba(230,126,34,.85); }
 </style>
 
 <div style="padding:4px 4px 0 4px;">
     <div style="margin:0 0 12px 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
         <span class="text-muted" style="flex:1;min-width:200px;"><i class="fas fa-info-circle"></i> {{Clé de chaque équipement distant, enregistrée à sa première connexion. Oubliez celle d'un équipement réinstallé : la nouvelle sera enregistrée à la connexion suivante.}}</span>
         <?php if ($strict) { ?>
-            <span class="label label-success" title="{{Une clé différente de celle enregistrée refuse la connexion (configuration du plugin)}}"><i class="fas fa-shield-alt"></i> {{Vérification stricte activée}}</span>
+            <span class="sshm-hostkeys-badge enabled" title="{{Une clé différente de celle enregistrée refuse la connexion (configuration du plugin)}}"><i class="fas fa-shield-alt"></i> {{Vérification stricte activée}}</span>
         <?php } else { ?>
-            <span class="label label-warning" title="{{Une clé différente est enregistrée, avec un avertissement dans le log. À activer dans la configuration du plugin}}"><i class="fas fa-shield-alt"></i> {{Vérification stricte désactivée}}</span>
+            <span class="sshm-hostkeys-badge disabled" title="{{Une clé différente est enregistrée, avec un avertissement dans le log. À activer dans la configuration du plugin}}"><i class="fas fa-shield-alt"></i> {{Vérification stricte désactivée}}</span>
         <?php } ?>
         <a class="btn btn-danger btn-sm" id="bt_sshmanagerForgetAllHostKeys"><i class="fas fa-trash-alt"></i> {{Oublier toutes les clés}}</a>
     </div>
