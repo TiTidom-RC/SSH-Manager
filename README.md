@@ -145,6 +145,8 @@ The dropdown list will be filled with available hosts created in **SSH Manager**
 
 After clicking on the small "Add" button, a modal will open to let user create a new **SSH Manager** host without leaving your plugin configuration screen
 
+Once a host is created (or edited) in that modal, the list is filled again with that host selected; if the selection changed, a `change` event is dispatched on the select, as if the user had chosen it. Listen to it to update your own display (for example to show an "Edit" button instead of "Add"); Jeedom also sees the page as modified, so the user is reminded to save it. Displaying the page with `buildSelectHost(currentValue)` never dispatches it.
+
 ![add new host](docs/addnew.png)
 
 After clicking *save*, the new host will be directly available in the dropdown list

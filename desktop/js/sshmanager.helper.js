@@ -138,8 +138,8 @@
             success: function (data) {
                 const message = isEditMode ? '{{Hôte SSH mis à jour}}' : '{{Hôte SSH créé}}';
                 jeedomUtils.showAlert({ title: 'SSH Manager', message: `${message} : ${data.name}`, level: 'success', emptyBefore: false });
-                // Liste des hôtes rafraîchie, avec l'hôte enregistré sélectionné
-                buildSelectHost(data.id);
+                // Liste des hôtes rafraîchie, avec l'hôte enregistré sélectionné et signalé à la page s'il a changé
+                buildSelectHost(data.id, true);
                 jeeDialog.get('#' + MODAL_ID)?.destroy();
             }
         });
@@ -199,13 +199,17 @@
     /**
      * Remplit la liste des hôtes SSH Manager (select .sshmanagerHelper[data-helper=list]).
      * @param {string|number} [currentValue] - Hôte à sélectionner ; par défaut, celui déjà sélectionné
+     * @param {boolean} [notifyChange] - Signale l'hôte sélectionné par un événement change s'il a changé (après l'ajout
+     *   ou l'édition d'un hôte dans la fenêtre) : la page du plugin client met à jour ses boutons, et Jeedom sait qu'il
+     *   reste à la sauvegarder. Jamais à l'affichage de la page, qui ne doit pas passer pour modifiée.
      * @returns {?Promise} requête AJAX, ou null si la liste n'est pas affichée
      */
-    function buildSelectHost(currentValue) {
+    function buildSelectHost(currentValue, notifyChange = false) {
         const selectHost = document.querySelector('.sshmanagerHelper[data-helper=list]');
         if (!selectHost) return null;
+        const previousValue = selectHost.value;
         if (currentValue === undefined) {
-            currentValue = selectHost.value;
+            currentValue = previousValue;
         }
 
         selectHost.innerHTML = '';
@@ -229,6 +233,10 @@
                     selectHost.append(new Option(data.result[id], id));
                 }
                 selectHost.value = currentValue;
+                // Valeur posée par programme : aucun événement sans cela (Jeedom : triggerEvent, qui remonte).
+                if (notifyChange && selectHost.value !== previousValue) {
+                    selectHost.triggerEvent('change');
+                }
             }
         });
     }
