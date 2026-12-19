@@ -23,8 +23,15 @@ if (!isConnect('admin')) {
 // Une ligne par équipement SSH Manager, avec la clé du serveur enregistrée (null si aucune).
 $hosts = [];
 foreach (eqLogic::byType('sshmanager') as $eqLogic) {
+    if (!($eqLogic instanceof sshmanager)) {
+        continue;
+    }
+    // Adresse configurée, affichée pour un équipement qui n'a pas encore de clé enregistrée
+    $host = trim((string) $eqLogic->getConfiguration(sshmanager::CONFIG_HOST));
+    $port = trim((string) $eqLogic->getConfiguration(sshmanager::CONFIG_PORT));
     $hosts[] = [
         'id' => (int) $eqLogic->getId(),
+        'address' => $host === '' ? '' : $host . ':' . ($port === '' ? sshmanager::DEFAULT_PORT : $port),
         'name' => $eqLogic->getHumanName(),
         'link' => $eqLogic->getLinkToConfiguration(),
         'hostKey' => $eqLogic->getHostKeyInfo(),
@@ -45,6 +52,11 @@ $strict = config::byKey('strictHostKey', 'sshmanager', '0') == '1';
 .sshm-hostkeys-table th:nth-child(5) { width:165px; }
 .sshm-hostkeys-table th:last-child { width:64px; text-align:right; }
 .sshm-hostkeys-table td:last-child { text-align:right; }
+/* Colonne Actions figée à droite quand le tableau défile ; fond opaque du thème (fond des fenêtres du Core) */
+.sshm-hostkeys-table th:last-child, .sshm-hostkeys-table td:last-child { position:sticky; right:0; box-shadow:-6px 0 6px -6px rgba(0,0,0,.35); }
+.sshm-hostkeys-table td:last-child { background:var(--bg-modal-color); }
+.sshm-hostkeys-table th:last-child { background:linear-gradient(rgba(52,152,219,0.08), rgba(52,152,219,0.08)) var(--bg-modal-color); }
+.sshm-hostkeys-table tr:hover td:last-child { background:linear-gradient(rgba(128,128,128,.05), rgba(128,128,128,.05)) var(--bg-modal-color); }
 .sshm-hostkeys-fingerprint { font-family:monospace; font-size:.9em; letter-spacing:.03em; }
 .sshm-hostkeys-none { color:rgba(128,128,128,.7); font-style:italic; }
 .sshm-hostkeys-badge { display:inline-block; padding:2px 8px; border-radius:10px; font-size:.88em; font-weight:600; }

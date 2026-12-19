@@ -29,7 +29,7 @@
     /**
      * Lignes du tableau : une par équipement, avec sa clé enregistrée et une corbeille, ou l'absence de clé.
      * @param {HTMLElement} tbody - Corps du tableau
-     * @param {Array<{id: number, name: string, link: string, hostKey: ?Object}>} hosts - Équipements SSH Manager
+     * @param {Array<{id: number, name: string, address: string, link: string, hostKey: ?Object}>} hosts - Équipements SSH Manager
      */
     function renderTable(tbody, hosts) {
         if (hosts.length === 0) {
@@ -39,7 +39,15 @@
         tbody.innerHTML = hosts.map(host => {
             const name = `<a href="${escHtml(host.link)}" title="${escHtml(host.name)}">${escHtml(host.name)}</a>`;
             if (!host.hostKey) {
-                return `<tr><td>${name}</td><td colspan="5" class="sshm-hostkeys-none">{{Aucune clé (enregistrée à la prochaine connexion)}}</td></tr>`;
+                // Adresse configurée de l'équipement ; cellule Actions vide gardée (dernière cellule = colonne figée).
+                return `<tr>
+                <td>${name}</td>
+                <td title="${escHtml(host.address)}">${escHtml(host.address)}</td>
+                <td></td>
+                <td class="sshm-hostkeys-none">{{Aucune clé}}</td>
+                <td></td>
+                <td></td>
+            </tr>`;
             }
             const key = host.hostKey;
             const address = `${key.host}:${key.port}`;
@@ -82,7 +90,7 @@
     /**
      * Fenêtre « Clés des serveurs » : appelée par mod.hostkeys.php à chaque ouverture. Les gestionnaires sont posés
      * sur les éléments de la fenêtre, recréés à chaque ouverture : aucun ne s'accumule.
-     * @param {Array<{id: number, name: string, link: string, hostKey: ?Object}>} hosts - Équipements SSH Manager
+     * @param {Array<{id: number, name: string, address: string, link: string, hostKey: ?Object}>} hosts - Équipements SSH Manager
      */
     window.initHostKeys = function (hosts) {
         const tbody = document.getElementById('sshmanager_hostKeysBody');
