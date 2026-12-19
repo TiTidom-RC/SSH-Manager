@@ -176,7 +176,7 @@ final class HostKeyTest extends SshManagerTestCase {
             $cmd->execute();
             $this->fail('Action exécutée malgré une clé différente');
         } catch (\Exception $e) {
-            $this->assertStringStartsWith('Connexion refusée : la clé du serveur SSH ne correspond pas à celle enregistrée.', $e->getMessage());
+            $this->assertStringStartsWith('Connexion refusée : clé du serveur SSH refusée.', $e->getMessage());
             $this->assertInstanceOf(\sshmanager_hostKeyException::class, $e->getPrevious());
         }
     }

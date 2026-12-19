@@ -73,20 +73,88 @@ final class ConnectionTest extends SshManagerTestCase {
     }
 
     /**
-     * Bouton « Tester la connexion » : connexion neuve, clé du serveur enregistrée au passage, connexion refermée.
+     * Bouton « Tester la connexion » de la page : connexion neuve, hors du cache, clé du serveur enregistrée au
+     * passage et rendue ; la connexion en cache n'est pas touchée.
      */
-    public function testConnectionTestRecordsTheHostKeyAndClosesTheConnection(): void {
+    public function testConnectionTestRecordsTheHostKeyWithAFreshConnection(): void {
         $host = HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_PASS'), SshTestEnv::get('SSH_TEST_PASSWORD_PASS'));
         $this->runCommand($host, 'true');
+        $host->forgetHostKey();
 
         $hostKey = $host->testConnection();
 
-        $this->assertSame(SshTestEnv::get('SSH_TEST_HOSTKEY_FINGERPRINT'), $hostKey['fingerprint'] ?? null);
+        $this->assertSame(SshTestEnv::get('SSH_TEST_HOSTKEY_FINGERPRINT'), $hostKey['fingerprint']);
+        $this->assertSame($host->getHostKeyInfo()['fingerprint'] ?? null, $hostKey['fingerprint'], 'clé enregistrée au passage');
         $this->assertSame(2, $this->openedConnections($host), 'connexion neuve, pas celle en cache');
         $this->assertContains('[' . $host->getName() . '] Connection test succeeded', $this->logMessages('sshmanager', 'info'));
-        // Connexion refermée : la commande suivante en ouvre une nouvelle.
+        // La connexion en cache reste celle des commandes.
         $this->runCommand($host, 'true');
-        $this->assertSame(3, $this->openedConnections($host));
+        $this->assertSame(2, $this->openedConnections($host));
+    }
+
+    /**
+     * Bouton « Tester la connexion » de la fenêtre « Ajouter / Éditer un hôte » : hôte construit avec les valeurs
+     * saisies, jamais enregistré ; ni l'hôte ni la clé du serveur ne sont enregistrés, la clé reçue est rendue.
+     */
+    public function testDraftHostConnectionTestRecordsNothing(): void {
+        $hostsBefore = count(\eqLogic::byType('sshmanager'));
+        $configBefore = \JeedomCoreFake::$config['sshmanager'] ?? [];
+        $host = \sshmanager::draftHost('Hôte saisi', [
+            \sshmanager::CONFIG_AUTH_METHOD => \sshmanager::AUTH_METHOD_PASSWORD,
+            \sshmanager::CONFIG_HOST => SshTestEnv::get('SSH_TEST_HOST'),
+            \sshmanager::CONFIG_PORT => SshTestEnv::get('SSH_TEST_PORT'),
+            \sshmanager::CONFIG_USERNAME => SshTestEnv::get('SSH_TEST_USER_PASS'),
+            \sshmanager::CONFIG_PASSWORD => SshTestEnv::get('SSH_TEST_PASSWORD_PASS'),
+        ]);
+
+        $hostKey = $host->testConnection();
+
+        $this->assertSame(SshTestEnv::get('SSH_TEST_HOSTKEY_FINGERPRINT'), $hostKey['fingerprint']);
+        $this->assertSame('', (string) $host->getId(), 'hôte jamais enregistré');
+        $this->assertCount($hostsBefore, \eqLogic::byType('sshmanager'));
+        $this->assertSame($configBefore, \JeedomCoreFake::$config['sshmanager'] ?? [], 'aucune clé de serveur enregistrée');
+        $this->assertSame([], $this->logMessagesContaining('Server host key recorded'));
+        $this->assertContains('[Hôte saisi] Connection test succeeded', $this->logMessages('sshmanager', 'info'));
+    }
+
+    /**
+     * Un hôte provisoire ne peut pas être enregistré : le Core créerait un vrai hôte avec les valeurs saisies.
+     */
+    public function testDraftHostCannotBeSaved(): void {
+        $hostsBefore = count(\eqLogic::byType('sshmanager'));
+        $host = \sshmanager::draftHost('Hôte saisi', [\sshmanager::CONFIG_HOST => SshTestEnv::get('SSH_TEST_HOST')]);
+
+        try {
+            $host->save();
+            $this->fail('LogicException attendue');
+        } catch (\LogicException $exception) {
+            $this->assertSame('A draft host cannot be saved', $exception->getMessage());
+        }
+        $this->assertCount($hostsBefore, \eqLogic::byType('sshmanager'));
+    }
+
+    /**
+     * Hôte provisoire : seules les clés de connexion sont reprises, une valeur qui n'est pas un texte est
+     * ignorée, et les valeurs sont vérifiées à la connexion comme celles d'un hôte enregistré.
+     */
+    public function testDraftHostKeepsOnlyConnectionSettings(): void {
+        $host = \sshmanager::draftHost('  ', [
+            \sshmanager::CONFIG_HOST => SshTestEnv::get('SSH_TEST_HOST'),
+            \sshmanager::CONFIG_PORT => ['22'],
+            'refreshCron' => '* * * * *',
+        ]);
+
+        $this->assertSame('New host', $host->getName());
+        $this->assertSame(SshTestEnv::get('SSH_TEST_HOST'), $host->getConfiguration(\sshmanager::CONFIG_HOST));
+        $this->assertSame('', $host->getConfiguration(\sshmanager::CONFIG_PORT));
+        $this->assertSame('', $host->getConfiguration('refreshCron'));
+        try {
+            $host->testConnection();
+            $this->fail('sshmanager_configurationException attendue');
+        } catch (\sshmanager_configurationException $exception) {
+            $this->assertSame('Username not configured', $exception->getMessage());
+        }
+        $this->assertSame(['[New host] Username not configured'], $this->logMessages('sshmanager', 'warning'));
     }
 
     public function testConnectionTestFailuresKeepTheirExceptionType(): void {

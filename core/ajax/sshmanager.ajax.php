@@ -16,6 +16,27 @@
  * along with Jeedom. If not, see <http://www.gnu.org/licenses/>.
  */
 
+/**
+ * Bouton « Tester la connexion » (page de l'équipement et fenêtre « Ajouter / Éditer un hôte ») : message de réussite,
+ * ou exception au message traduit, avec le détail de SSH Manager entre parenthèses (échec déjà journalisé là où il a
+ * été levé).
+ */
+function sshmanagerTestConnection(sshmanager $host): string {
+    try {
+        $hostKey = $host->testConnection();
+    } catch (sshmanager_exception $e) {
+        $reason = match (true) {
+            $e instanceof sshmanager_configurationException => __('Configuration incomplète ou invalide (%s)', __FILE__),
+            $e instanceof sshmanager_hostKeyException => __('Connexion refusée : clé du serveur SSH refusée (%s)', __FILE__),
+            $e instanceof sshmanager_connectionException => __('Connexion impossible (%s)', __FILE__),
+            $e instanceof sshmanager_authenticationException => __('Authentification refusée (%s)', __FILE__),
+            default => __('Test de connexion impossible (%s)', __FILE__),
+        };
+        throw new Exception(sprintf($reason, $e->getMessage()), 0, $e);
+    }
+    return sprintf(__('Connexion et authentification réussies (clé du serveur : %s %s)', __FILE__), $hostKey['type'], $hostKey['fingerprint']);
+}
+
 try {
     require_once dirname(__FILE__) . '/../../../../core/php/core.inc.php';
     include_file('core', 'authentification', 'php');
@@ -62,28 +83,22 @@ try {
         ajax::success();
     }
 
-    // Bouton « Tester la connexion » de la page de l'équipement : message traduit, détail de SSH Manager entre parenthèses.
+    // Tester la connexion, page de l'équipement : configuration enregistrée.
     if (init('action') == 'testConnection') {
         $eqLogic = eqLogic::byId(init('id'));
         if (!($eqLogic instanceof sshmanager)) {
             throw new Exception(__('Equipement SSH introuvable', __FILE__));
         }
-        try {
-            $hostKey = $eqLogic->testConnection();
-        } catch (sshmanager_exception $e) {
-            // Déjà journalisée là où elle a été levée.
-            $reason = match (true) {
-                $e instanceof sshmanager_configurationException => __('Configuration incomplète ou invalide (%s)', __FILE__),
-                $e instanceof sshmanager_hostKeyException => __('Connexion refusée : la clé du serveur SSH ne correspond pas à celle enregistrée (%s)', __FILE__),
-                $e instanceof sshmanager_connectionException => __('Connexion impossible (%s)', __FILE__),
-                $e instanceof sshmanager_authenticationException => __('Authentification refusée (%s)', __FILE__),
-                default => __('Test de connexion impossible (%s)', __FILE__),
-            };
-            throw new Exception(sprintf($reason, $e->getMessage()), 0, $e);
+        ajax::success(sshmanagerTestConnection($eqLogic));
+    }
+
+    // Tester la connexion, fenêtre « Ajouter / Éditer un hôte » : valeurs saisies, non enregistrées.
+    if (init('action') == 'testHostValues') {
+        $configuration = json_decode(init('configuration'), true);
+        if (!is_array($configuration)) {
+            throw new Exception(__('Valeurs de l\'hôte illisibles', __FILE__));
         }
-        ajax::success($hostKey === null
-            ? __('Connexion et authentification réussies', __FILE__)
-            : sprintf(__('Connexion et authentification réussies (clé du serveur : %s %s)', __FILE__), $hostKey['type'], $hostKey['fingerprint']));
+        ajax::success(sshmanagerTestConnection(sshmanager::draftHost((string) init('name'), $configuration)));
     }
 
     if (init('action') == 'forgetAllHostKeys') {

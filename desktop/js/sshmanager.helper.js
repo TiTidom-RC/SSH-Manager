@@ -107,20 +107,64 @@
     }
 
     /**
-     * Lit les champs de la fenêtre et enregistre l'hôte. En édition, seuls les champs de la fenêtre sont envoyés :
-     * « Activer » et « Visible » de l'hôte ne changent pas.
+     * Valeurs saisies dans la fenêtre : nom et configuration de connexion de l'hôte.
      * @param {ParentNode} content - Contenu de la fenêtre
-     * @param {boolean} isEditMode
+     * @returns {{name: string, configuration: Object<string, string>}}
      */
-    function saveHost(content, isEditMode) {
+    function modalValues(content) {
         const keys = config();
         const value = (selector) => content.querySelector(selector)?.value ?? '';
         const configuration = {};
         for (const key of [keys.authMethod, keys.host, keys.port, keys.timeout, keys.username, keys.password, keys.sshKey, keys.passphrase]) {
             configuration[key] = value(`.eqLogicAttr[data-l2key="${key}"]`);
         }
-        const eqLogicData = { name: value('.eqLogicAttr[data-l1key="name"]'), configuration: configuration };
-        const id = value('.eqLogicAttr[data-l1key="id"]');
+        return { name: value('.eqLogicAttr[data-l1key="name"]'), configuration: configuration };
+    }
+
+    /**
+     * Teste la connexion avec les valeurs saisies dans la fenêtre, sans les enregistrer (bouton du titre) : le serveur
+     * ouvre une connexion SSH avec ces valeurs, puis la ferme ; rien n'est enregistré, pas même la clé du serveur.
+     * @param {HTMLElement} button
+     */
+    function testModalConnection(button) {
+        const content = jeeDialog.get('#' + MODAL_ID, 'content');
+        if (!content || button.classList.contains('disabled')) return;
+        const values = modalValues(content);
+        const icon = button.querySelector('i');
+        button.classList.add('disabled');
+        icon?.classList.replace('fa-plug', 'fa-spinner');
+        icon?.classList.add('fa-spin');
+        const done = () => {
+            button.classList.remove('disabled');
+            icon?.classList.remove('fa-spin');
+            icon?.classList.replace('fa-spinner', 'fa-plug');
+        };
+        domUtils.ajax({
+            type: 'POST',
+            url: AJAX_URL,
+            data: { action: 'testHostValues', name: values.name, configuration: JSON.stringify(values.configuration) },
+            dataType: 'json',
+            global: false,
+            error: function (request) {
+                done();
+                jeedomUtils.showAlert({ title: 'SSH Manager', message: request?.responseJSON?.result || '{{Erreur lors du test de connexion}}', level: 'danger' });
+            },
+            success: function (data) {
+                done();
+                jeedomUtils.showAlert({ title: 'SSH Manager', message: data.result, level: data.state === 'ok' ? 'success' : 'danger' });
+            }
+        });
+    }
+
+    /**
+     * Lit les champs de la fenêtre et enregistre l'hôte. En édition, seuls les champs de la fenêtre sont envoyés :
+     * « Activer » et « Visible » de l'hôte ne changent pas.
+     * @param {ParentNode} content - Contenu de la fenêtre
+     * @param {boolean} isEditMode
+     */
+    function saveHost(content, isEditMode) {
+        const eqLogicData = modalValues(content);
+        const id = content.querySelector('.eqLogicAttr[data-l1key="id"]')?.value ?? '';
         if (isEditMode && id) {
             eqLogicData.id = id;
         } else {
@@ -164,9 +208,18 @@
                 if (!content) return;
                 const legend = content.querySelector('#sshModalLegend');
                 if (legend) {
-                    legend.innerHTML = isEditMode
+                    // Bouton de test : même forme que celui de la page de l'équipement, après le titre
+                    legend.innerHTML = (isEditMode
                         ? `<i class="fas fa-pencil-alt"></i> {{Édition de l'équipement SSH Manager}}`
-                        : `<i class="fas fa-plus-circle"></i> {{Ajout d'un nouvel équipement SSH Manager}}`;
+                        : `<i class="fas fa-plus-circle"></i> {{Ajout d'un nouvel équipement SSH Manager}}`)
+                        + ` <a class="btn btn-info btn-xs" style="margin-left:8px;vertical-align:middle;" title="{{Tester la connexion : ouvre une connexion SSH avec les valeurs saisies, sans les enregistrer, puis la ferme. La clé du serveur est affichée, mais pas enregistrée}}"><i class="fas fa-plug"></i></a>`;
+                    // Gestionnaire posé sur le bouton : créé à chaque ouverture, il disparaît avec la fenêtre.
+                    const testButton = legend.querySelector('a.btn');
+                    testButton.addEventListener('click', (event) => {
+                        event.preventDefault();
+                        testModalConnection(testButton);
+                    });
+                    jeedomUtils.initTooltips(legend);
                 }
                 if (isEditMode) {
                     fillModalFields(content, hostData);
