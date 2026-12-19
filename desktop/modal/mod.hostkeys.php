@@ -33,15 +33,17 @@ foreach (eqLogic::byType('sshmanager') as $eqLogic) {
 $strict = config::byKey('strictHostKey', 'sshmanager', '0') == '1';
 ?>
 <style>
-.sshm-hostkeys-table { width:100%; border-collapse:collapse; font-size:.92em; table-layout:fixed; }
+/* Fenêtre étroite : le tableau garde sa largeur minimale et défile, au lieu d'écraser la colonne Équipement */
+.sshm-hostkeys-scroll { overflow-x:auto; }
+.sshm-hostkeys-table { width:100%; min-width:980px; border-collapse:collapse; font-size:.92em; table-layout:fixed; }
 .sshm-hostkeys-table th { padding:6px 10px; text-align:left; background:rgba(52,152,219,0.08); border-bottom:2px solid rgba(52,152,219,0.3); font-weight:600; white-space:nowrap; }
 .sshm-hostkeys-table td { padding:5px 10px; border-bottom:1px solid rgba(128,128,128,.12); vertical-align:middle; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .sshm-hostkeys-table tr:hover td { background:rgba(128,128,128,.05); }
 .sshm-hostkeys-table th:nth-child(2) { width:150px; }
-.sshm-hostkeys-table th:nth-child(3) { width:140px; }
-.sshm-hostkeys-table th:nth-child(4) { width:34%; }
-.sshm-hostkeys-table th:nth-child(5) { width:140px; }
-.sshm-hostkeys-table th:last-child { width:70px; text-align:right; }
+.sshm-hostkeys-table th:nth-child(3) { width:150px; }
+.sshm-hostkeys-table th:nth-child(4) { width:28%; }
+.sshm-hostkeys-table th:nth-child(5) { width:165px; }
+.sshm-hostkeys-table th:last-child { width:64px; text-align:right; }
 .sshm-hostkeys-table td:last-child { text-align:right; }
 .sshm-hostkeys-fingerprint { font-family:monospace; font-size:.9em; letter-spacing:.03em; }
 .sshm-hostkeys-none { color:rgba(128,128,128,.7); font-style:italic; }
@@ -63,6 +65,7 @@ $strict = config::byKey('strictHostKey', 'sshmanager', '0') == '1';
         </span>
         <a class="btn btn-danger btn-sm" id="bt_sshmanagerForgetAllHostKeys"><i class="fas fa-trash-alt"></i> {{Oublier toutes les clés}}</a>
     </div>
+    <div class="sshm-hostkeys-scroll">
     <table class="sshm-hostkeys-table">
         <thead>
             <tr>
@@ -76,6 +79,7 @@ $strict = config::byKey('strictHostKey', 'sshmanager', '0') == '1';
         </thead>
         <tbody id="sshmanager_hostKeysBody"></tbody>
     </table>
+    </div>
 </div>
 <?php include_file('desktop', 'mod.hostkeys', 'js', 'sshmanager'); ?>
 <script>
