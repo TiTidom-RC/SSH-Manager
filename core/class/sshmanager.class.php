@@ -724,36 +724,75 @@ class sshmanager extends eqLogic {
     }
 
     /**
-     * Exécute une commande info ou action de cet équipement (sshmanagerCmd) : commande SSH saisie, valeurs de
-     * l'action selon son sous-type (#slider#, #message#…) et mots-clés de l'hôte (#password#…), remplacés en une
-     * seule passe. Une valeur venue de l'extérieur (message d'un scénario…) n'est donc jamais lue comme un mot-clé.
+     * Exécute une commande info ou action de cet équipement (sshmanagerCmd) : commande SSH saisie, valeur de l'action
+     * et mots-clés de l'hôte (#password#…), remplacés en une seule passe (une valeur n'est jamais lue comme un
+     * mot-clé). Deux valeurs d'action seulement, chacune vérifiée pour ne contenir que des caractères sans effet pour
+     * le shell, en tout endroit de la commande et avec tout shell : #slider# (un nombre) et #select# (une des valeurs
+     * de la liste de la commande, écrites par l'administrateur). #title#, #message# et #color# (texte libre, souvent
+     * venu de l'extérieur) ne sont pas pris en charge : une commande action qui les contient est refusée.
      * Réservée aux commandes du plugin ; les plugins clients utilisent executeCmds().
      *
-     * @param array<string, mixed> $options options données par Jeedom à l'exécution (slider, title, message…)
+     * @param array<string, mixed> $options options données par Jeedom à l'exécution (slider, select…)
      * @throws sshmanager_exception
      */
     public function executePluginCmd(sshmanagerCmd $cmd, array $options = []): sshmanager_commandResult {
         $label = $cmd->getName();
+        $command = (string) $cmd->getConfiguration('ssh-command');
 
-        // Valeurs de l'action selon son sous-type ; aucune pour une commande info ou appelée sans option.
         $values = [];
-        if ($options !== [] && $cmd->getType() == 'action') {
-            $values = match ($cmd->getSubType()) {
-                'slider' => ['#slider#' => (string) ($options['slider'] ?? '')],
-                'color' => ['#color#' => (string) ($options['color'] ?? '')],
-                'select' => ['#select#' => (string) ($options['select'] ?? '')],
-                'message' => ['#title#' => (string) ($options['title'] ?? ''), '#message#' => (string) ($options['message'] ?? '')],
-                default => [],
-            };
-        }
-        if (isset($values['#message#']) && $values['#message#'] === '' && $values['#title#'] === '') {
-            log::add(__CLASS__, 'warning', $this->logPrefix($label) . 'Command rejected: empty message and title');
-            return new sshmanager_commandResult($label, sshmanager_commandStatus::Rejected, '', '', null, 0.0);
+        if ($cmd->getType() == 'action') {
+            foreach (['#title#', '#message#', '#color#'] as $keyword) {
+                if (str_contains($command, $keyword)) {
+                    return $this->rejectedCommand($label, sprintf('%s is not supported (action values: #slider# and #select# only)', $keyword));
+                }
+            }
+            if ($cmd->getSubType() == 'slider' && str_contains($command, '#slider#')) {
+                $value = (string) ($options['slider'] ?? '');
+                if (preg_match('/^-?[0-9]+(\.[0-9]+)?$/', $value) !== 1) {
+                    return $this->rejectedCommand($label, sprintf('invalid slider value %s (expected a number)', self::quotedValue($value)));
+                }
+                $values['#slider#'] = $value;
+            } elseif ($cmd->getSubType() == 'select' && str_contains($command, '#select#')) {
+                $value = (string) ($options['select'] ?? '');
+                if (!in_array($value, self::listValues((string) $cmd->getConfiguration('listValue')), true)) {
+                    return $this->rejectedCommand($label, sprintf('invalid select value %s (not in the list of the command)', self::quotedValue($value)));
+                }
+                $values['#select#'] = $value;
+            }
         }
 
-        return $this->internalExecuteCmds([$label => (string) $cmd->getConfiguration('ssh-command')], null, true, $values)[$label];
+        return $this->internalExecuteCmds([$label => $command], null, true, $values)[$label];
     }
 
+    /**
+     * Valeurs d'une liste de commande Jeedom (configuration listValue : « valeur|libellé;valeur|libellé »).
+     *
+     * @return list<string>
+     */
+    private static function listValues(string $listValue): array {
+        $values = [];
+        foreach (explode(';', $listValue) as $item) {
+            if ($item !== '') {
+                $values[] = explode('|', $item, 2)[0];
+            }
+        }
+        return $values;
+    }
+
+    /**
+     * Valeur refusée, pour le log : entre guillemets, sur une ligne, limitée à 100 caractères.
+     */
+    private static function quotedValue(string $value): string {
+        return '"' . mb_substr(self::oneLine($value), 0, 100) . '"';
+    }
+
+    /**
+     * Commande refusée sans être lancée : avertissement dans le log et résultat Rejected.
+     */
+    private function rejectedCommand(string|int $label, string $reason): sshmanager_commandResult {
+        log::add(__CLASS__, 'warning', $this->logPrefix($label) . 'Command rejected: ' . $reason);
+        return new sshmanager_commandResult($label, sshmanager_commandStatus::Rejected, '', '', null, 0.0);
+    }
     /**
      * Valeurs des mots-clés de l'hôte, chacune protégée pour le shell ; sans #password# si l'hôte n'a pas de mot
      * de passe (authentification par clé).
@@ -775,7 +814,6 @@ class sshmanager extends eqLogic {
         }
         return $values;
     }
-
     /**
      * Valeur entre apostrophes pour un shell POSIX (sh, bash, BusyBox ash), chaque apostrophe remplacée par '\''.
      * Pas escapeshellarg() : selon la langue du processus PHP (LC_CTYPE), il retire les caractères non ASCII.
@@ -806,14 +844,12 @@ class sshmanager extends eqLogic {
         $results = [];
         foreach ($commands as $label => $command) {
             if (!is_string($command) || trim($command) === '') {
-                log::add(__CLASS__, 'warning', $this->logPrefix($label) . 'Command rejected: empty or not a string');
-                $results[$label] = new sshmanager_commandResult($label, sshmanager_commandStatus::Rejected, '', '', null, 0.0);
+                $results[$label] = $this->rejectedCommand($label, 'empty or not a string');
                 continue;
             }
             // Le mot-clé est cherché dans la commande saisie, pas dans les valeurs de l'action.
             if ($placeholders && str_contains($command, '#password#') && !isset($hostValues['#password#'])) {
-                log::add(__CLASS__, 'warning', $this->logPrefix($label) . 'Command rejected: #password# used but the host has no password (SSH key authentication)');
-                $results[$label] = new sshmanager_commandResult($label, sshmanager_commandStatus::Rejected, '', '', null, 0.0);
+                $results[$label] = $this->rejectedCommand($label, '#password# used but the host has no password (SSH key authentication)');
                 continue;
             }
             // Le log montre la commande avec les mots-clés de l'hôte, jamais leurs valeurs ; strtr() remplace tout

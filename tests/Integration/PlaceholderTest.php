@@ -9,7 +9,7 @@ use SshManager\Tests\Support\SshTestEnv;
 /**
  * Mots-clés de l'hôte dans les commandes (#password#, #username#, #host#, #port#) : remplacés par leur valeur
  * protégée pour le shell, dans les commandes du plugin, et dans executeCmds() seulement avec placeholders: true.
- * Le log montre toujours la commande avec ses mots-clés. Une valeur d'action (#message#…) n'est jamais
+ * Le log montre toujours la commande avec ses mots-clés. Une valeur d'action (#select#…) n'est jamais
  * interprétée comme un mot-clé.
  */
 final class PlaceholderTest extends SshManagerTestCase {
@@ -65,11 +65,13 @@ final class PlaceholderTest extends SshManagerTestCase {
 
     public function testActionValueIsNeverReadAsAPlaceholder(): void {
         $host = self::passwordHost();
-        $cmd = self::command($host, 'action', 'message', 'printf %s "#message#" > ' . $this->marker);
+        // Valeur de la liste écrite par l'administrateur, qui contient un mot-clé : insérée telle quelle, une seule passe.
+        $cmd = self::command($host, 'action', 'select', 'printf %s "#select#" > ' . $this->marker);
+        $cmd->setConfiguration('listValue', '#password#|Mot de passe');
 
-        $this->assertTrue($cmd->execute(['title' => '', 'message' => '#password# #host#']));
+        $this->assertTrue($cmd->execute(['select' => '#password#']));
 
-        $this->assertSame('#password# #host#', $this->runCommand($host, 'cat ' . $this->marker . '; rm -f ' . $this->marker)->output);
+        $this->assertSame('#password#', $this->runCommand($host, 'cat ' . $this->marker . '; rm -f ' . $this->marker)->output);
         $this->assertNotInLogs(SshTestEnv::get('SSH_TEST_PASSWORD_PASS'));
     }
 

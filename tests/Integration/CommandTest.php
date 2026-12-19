@@ -9,8 +9,8 @@ use SshManager\Tests\Support\SshTestEnv;
 /**
  * Commandes info et action du plugin (sshmanagerCmd). Une valeur info n'est publiée que si sa commande se
  * termine avec le code de retour 0 ; une action en échec lève une erreur.
- * Les valeurs #message#, #title#, #slider# et #select# sont insérées telles quelles dans la commande shell :
- * une valeur peut y ajouter ses propres commandes (point S6, échappement).
+ * Valeurs d'une action (point S6) : #slider# n'accepte qu'un nombre et #select# qu'une valeur de la liste de la commande ;
+ * #title#, #message# et #color# (texte libre) sont refusés.
  */
 final class CommandTest extends SshManagerTestCase {
     private \sshmanager $host;
@@ -126,26 +126,56 @@ final class CommandTest extends SshManagerTestCase {
         $this->assertSame([], $this->logMessages('sshmanager', 'error'));
         $this->assertFalse($this->runCommand($this->host, 'test -e ' . escapeshellarg($this->marker))->isSuccess());
     }
-    public function testMessageValueCanInjectShellCommands(): void {
-        $cmd = $this->command('action', 'message', 'echo #message#');
 
-        $this->assertTrue($cmd->execute(['title' => '', 'message' => 'texte; touch ' . $this->marker . '-injection']));
-        $this->assertTrue($this->runCommand($this->host, 'test -f ' . escapeshellarg($this->marker . '-injection'))->isSuccess());
-    }
-
-    public function testEmptyMessageAndTitleAreRejectedWithoutConnecting(): void {
-        $cmd = $this->command('action', 'message', 'echo #message#');
-
+    /**
+     * Commande refusée sans être lancée : erreur traduite, avertissement attendu, aucune connexion ouverte.
+     *
+     * @param array<string, mixed> $options
+     */
+    private function assertRejected(\sshmanagerCmd $cmd, array $options, string $warning): void {
         try {
-            $cmd->execute(['title' => '', 'message' => '']);
+            $cmd->execute($options);
             $this->fail('Exception attendue');
         } catch (\Exception $exception) {
             $this->assertSame('La commande SSH a été refusée, sans être lancée (voir le log du plugin)', $exception->getMessage());
         }
-        $this->assertSame(
-            ['[' . $this->host->getName() . '][commande de test] Command rejected: empty message and title'],
-            $this->logMessages('sshmanager', 'warning')
-        );
+        $this->assertContains('[' . $this->host->getName() . '][' . $cmd->getName() . '] Command rejected: ' . $warning, $this->logMessages('sshmanager', 'warning'));
         $this->assertSame([], $this->logMessagesContaining('Opening SSH connection'), 'aucune connexion ouverte');
+    }
+
+    public function testInvalidSliderValueIsRejected(): void {
+        $cmd = $this->command('action', 'slider', 'echo #slider# > ' . $this->marker);
+
+        foreach (['50; touch ' . $this->marker . '-injection', 'a[$(touch ' . $this->marker . '-injection)]', '', '1e3'] as $value) {
+            $this->assertRejected($cmd, ['slider' => $value], 'invalid slider value "' . $value . '" (expected a number)');
+        }
+        $this->assertTrue($cmd->execute(['slider' => '-0.5']));
+        $this->assertSame('-0.5', $this->runCommand($this->host, 'cat ' . escapeshellarg($this->marker))->output);
+        $this->assertFalse($this->runCommand($this->host, 'test -e ' . escapeshellarg($this->marker . '-injection'))->isSuccess(), 'valeur exécutée');
+    }
+
+    public function testSelectValueMustBeInTheListOfTheCommand(): void {
+        $cmd = $this->command('action', 'select', 'echo #select# > ' . $this->marker);
+        $cmd->setConfiguration('listValue', 'restart|Redémarrer;stop|Arrêter');
+
+        $this->assertRejected($cmd, ['select' => 'restart; touch ' . $this->marker . '-injection'], 'invalid select value "restart; touch ' . $this->marker . '-injection" (not in the list of the command)');
+        $this->assertRejected($cmd, ['select' => 'Redémarrer'], 'invalid select value "Redémarrer" (not in the list of the command)');
+        $this->assertTrue($cmd->execute(['select' => 'stop']));
+        $this->assertSame('stop', $this->runCommand($this->host, 'cat ' . escapeshellarg($this->marker))->output);
+        $this->assertFalse($this->runCommand($this->host, 'test -e ' . escapeshellarg($this->marker . '-injection'))->isSuccess(), 'valeur exécutée');
+    }
+
+    public function testFreeTextActionValuesAreRejected(): void {
+        foreach (['#message#' => 'message', '#title#' => 'message', '#color#' => 'color'] as $keyword => $subType) {
+            $cmd = $this->command('action', $subType, 'echo ' . $keyword, 'commande ' . $subType . ' ' . $keyword);
+            $this->assertRejected($cmd, ['title' => 'Titre', 'message' => 'Message', 'color' => '#ff0000'], $keyword . ' is not supported (action values: #slider# and #select# only)');
+        }
+    }
+
+    public function testActionWithoutValueKeywordRunsWhateverItsSubType(): void {
+        $cmd = $this->command('action', 'message', 'echo sans-valeur > ' . $this->marker);
+
+        $this->assertTrue($cmd->execute(['title' => 'Titre', 'message' => 'Message']));
+        $this->assertSame('sans-valeur', $this->runCommand($this->host, 'cat ' . escapeshellarg($this->marker))->output);
     }
 }

@@ -23,6 +23,43 @@
         EQ_ID: '.eqLogicAttr[data-l1key=id]'
     });
 
+    // Sous-types proposés par le plugin, selon le type de la commande. Couleur et Message ne le sont pas : leur valeur
+    // est un texte libre, qu'on ne peut pas insérer sans risque dans une commande SSH.
+    const SUBTYPES = Object.freeze({
+        info: Object.freeze({ numeric: '{{Numérique}}', binary: '{{Binaire}}', string: '{{Autre}}' }),
+        action: Object.freeze({ other: '{{Défaut}}', slider: '{{Curseur}}', select: '{{Liste}}' })
+    });
+    const UNSUPPORTED_SUBTYPE_LABELS = Object.freeze({ message: '{{Message}}', color: '{{Couleur}}' });
+
+    /**
+     * Remplit la liste des sous-types d'une commande avec ceux du plugin pour son type. Le Core ne construit pas la
+     * sienne (pas de conteneur .subType dans la ligne) et utilise celle-ci comme la sienne : valeur, champs affichés
+     * selon le sous-type, sauvegarde. Sous-type enregistré mais non proposé (Couleur ou Message d'une ancienne
+     * commande) : affiché avec la mention « non pris en charge », pour que la sauvegarde ne le change pas sans prévenir.
+     * @param {HTMLElement} row - Ligne de la commande (data-saved-type, data-saved-sub-type : valeurs enregistrées)
+     * @param {string} [type] - Type de la commande ; par défaut, celui de sa liste des types
+     */
+    function fillSubTypes(row, type) {
+        const select = row.querySelector('.cmdAttr[data-l1key="subType"]');
+        if (!select) return;
+        type = type || row.querySelector('.cmdAttr[data-l1key="type"]')?.value || 'info';
+        const subTypes = SUBTYPES[type] || {};
+        const saved = type === row.dataset.savedType ? row.dataset.savedSubType : '';
+
+        select.innerHTML = '';
+        for (const [value, label] of Object.entries(subTypes)) {
+            select.add(new Option(label, value));
+        }
+        if (saved && !(saved in subTypes)) {
+            // Couleur ou Message : signalés ; un autre sous-type inconnu de cette liste (ajouté un jour par le Core)
+            // garde simplement son nom.
+            const label = saved in UNSUPPORTED_SUBTYPE_LABELS ? `${UNSUPPORTED_SUBTYPE_LABELS[saved]} ({{non pris en charge}})` : saved;
+            select.add(new Option(label, saved));
+        }
+        if (saved) {
+            select.value = saved;
+        }
+    }
     /**
      * Fonction permettant l'affichage des commandes dans l'équipement
      * @param {Object} _cmd - Commande à ajouter
@@ -75,7 +112,7 @@
                 <!-- Type -->
                 <td>
                     <span class="type" style="display:${displayRefresh};" type="${init(_cmd.type)}">${jeedom.cmd.availableType()}</span>
-                    <span class="subType" style="display:${displayRefresh};" subType="${init(_cmd.subType)}"></span>
+                    <span class="cmdSubType" style="display:${displayRefresh};"><select class="cmdAttr form-control input-sm" data-l1key="subType" style="width:120px;margin-top:5px;"></select></span>
                 </td>
 
                 <!-- Request -->
@@ -118,6 +155,8 @@
                         <input class="tooltips cmdAttr form-control input-sm" data-l1key="configuration" data-l2key="maxValue" placeholder="{{Max}}" title="{{Max}}" style="width:30%;max-width:80px;display:inline-block;margin-right:2px;">
                         <input class="tooltips cmdAttr form-control input-sm" data-l1key="unite" placeholder="Unité" title="{{Unité}}" style="width:30%;max-width:80px;display:inline-block;margin-right:2px;">
                     </div>
+                    <!-- Liste de valeurs d'une commande Liste (affichée par le Core pour ce seul sous-type) -->
+                    <input class="tooltips cmdAttr form-control input-sm" data-l1key="configuration" data-l2key="listValue" placeholder="{{Liste de valeurs : valeur|libellé;valeur|libellé}}" title="{{Valeurs possibles de #select#, par ex. restart|Redémarrer;stop|Arrêter}}" style="margin-top:5px;">
                 </td>
                 
                 <!-- Etat (State) -->
@@ -140,6 +179,12 @@
             innerHTML: cells
         });
         newRow.setAttribute('data-cmd_id', init(_cmd.id));
+        newRow.dataset.savedType = init(_cmd.type);
+        newRow.dataset.savedSubType = init(_cmd.subType);
+        fillSubTypes(newRow, init(_cmd.type));
+        // Posé sur la liste des types de la ligne : passe avant le gestionnaire du Core, qui trouve ainsi la liste des
+        // sous-types du nouveau type, en sélectionne le premier et affiche les champs correspondants.
+        newRow.querySelector('.cmdAttr[data-l1key="type"]')?.addEventListener('change', () => fillSubTypes(newRow));
         
         // Cache table body for performance
         const tableBody = document.querySelector(`${SELECTORS.TABLE_CMD} tbody`);
@@ -199,7 +244,7 @@
                 typeSelect.value = "action";
                 typeSelect.dispatchEvent(new Event("change"));
                 tr.querySelector(".type")?.unseen();
-                tr.querySelector(".subType")?.unseen();
+                tr.querySelector(".cmdSubType")?.unseen();
 
                 tr.querySelector(".cmdOptionAutoRefresh")?.unseen();
                 tr.querySelector(".cmdAttr[data-l1key='configuration'][data-l2key='ssh-command']")?.unseen();
@@ -208,7 +253,7 @@
             
             } else if (event.target.value === "command") {
                 tr.querySelector(".type")?.seen();
-                tr.querySelector(".subType")?.seen();
+                tr.querySelector(".cmdSubType")?.seen();
 
                 tr.querySelector(".cmdAttr[data-l1key='configuration'][data-l2key='ssh-command']")?.seen();
                 tr.querySelector('.cmdAttr[data-l1key="configuration"][data-l2key="cmdToRefresh"]')?.unseen();
