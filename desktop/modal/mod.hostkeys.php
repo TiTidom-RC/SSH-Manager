@@ -53,11 +53,11 @@ $strict = config::byKey('strictHostKey', 'sshmanager', '0') == '1';
 .sshm-hostkeys-table th:last-child { width:64px; text-align:right; }
 .sshm-hostkeys-table td:last-child { text-align:right; }
 /* Colonne Actions figée à droite quand le tableau défile. Fond opaque : celui de sa ligne (rayures du Core, une ligne sur
-   deux), avec le grisé de survol par-dessus ; en-tête : fond des fenêtres du Core, avec le bandeau bleu par-dessus. */
+   deux), avec le grisé de survol par-dessus ; en-tête : fond des fenêtres du Core (div.jeeDialog), avec le bandeau bleu par-dessus. */
 .sshm-hostkeys-table th:last-child, .sshm-hostkeys-table td:last-child { position:sticky; right:0; box-shadow:-6px 0 6px -6px rgba(0,0,0,.35); }
 .sshm-hostkeys-table td:last-child { background-color:inherit; }
 .sshm-hostkeys-table tr:hover td:last-child { background-color:inherit; background-image:linear-gradient(rgba(128,128,128,.05), rgba(128,128,128,.05)); }
-.sshm-hostkeys-table th:last-child { background:linear-gradient(rgba(52,152,219,0.08), rgba(52,152,219,0.08)) var(--bg-modal-color); }
+.sshm-hostkeys-table th:last-child { background:linear-gradient(rgba(52,152,219,0.08), rgba(52,152,219,0.08)) rgb(var(--panel-bg-color)); }
 .sshm-hostkeys-fingerprint { font-family:monospace; font-size:.9em; letter-spacing:.03em; }
 .sshm-hostkeys-none { color:rgba(128,128,128,.7); font-style:italic; }
 /* Pastille d'état de la vérification stricte : fond transparent, texte foncé en thème clair et clair en thème sombre */
