@@ -39,12 +39,8 @@ try {
     }
 
     if (init('action') == 'getSSHHost') {
-        $id = init('id');
-        if (!$id) {
-            throw new Exception(__('ID manquant', __FILE__));
-        }
-        $eqLogic = eqLogic::byId($id);
-        if (!is_object($eqLogic) || $eqLogic->getEqType_name() != 'sshmanager') {
+        $eqLogic = eqLogic::byId(init('id'));
+        if (!($eqLogic instanceof sshmanager)) {
             throw new Exception(__('Equipement SSH introuvable', __FILE__));
         }
         // Convert to array for JavaScript consumption
@@ -107,6 +103,9 @@ try {
     if (init('action') == 'getUsedBy') {
         $return = '';
         $eqLogic = eqLogic::byId(init('eqLogic_id'));
+        if (!($eqLogic instanceof sshmanager)) {
+            throw new Exception(__('Equipement SSH introuvable', __FILE__));
+        }
         $usedByEqlogics = sshmanager::customUsedBy('eqLogic', init('eqLogic_id'));
         foreach ($usedByEqlogics as $usedByEqLogic) {
             $plugin = plugin::byId($usedByEqLogic->getEqType_name());
