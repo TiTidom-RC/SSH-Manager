@@ -19,6 +19,7 @@
 require_once __DIR__  . '/../../../../core/php/core.inc.php';
 require_once __DIR__ . '/../../vendor/autoload.php';
 
+use phpseclib4\Common\Functions\Strings;
 use phpseclib4\Crypt\Common\PrivateKey;
 use phpseclib4\Crypt\PublicKeyLoader;
 use phpseclib4\Exception\ConnectionClosedException;
@@ -28,6 +29,7 @@ use phpseclib4\Exception\PasswordNeededException;
 use phpseclib4\Exception\SSHChannelExitSignalException;
 use phpseclib4\Net\SFTP;
 use phpseclib4\Net\SSH2;
+use phpseclib4\Net\SSH2\MessageType;
 
 class sshmanager extends eqLogic {
 
@@ -514,7 +516,7 @@ class sshmanager extends eqLogic {
 
         $client = null;
         try {
-            $client = $sftp ? new SFTP($host, $port, self::CONNECT_TIMEOUT) : new SSH2($host, $port, self::CONNECT_TIMEOUT);
+            $client = $sftp ? new SFTP($host, $port, self::CONNECT_TIMEOUT) : new sshmanager_sshClient($host, $port, self::CONNECT_TIMEOUT);
             $authenticated = $client->login($username, $credential);
         } catch (\RuntimeException $e) {
             $exception = $this->loggedException(sshmanager_connectionException::class, 'error', sprintf('Connection to %s:%d failed (phpseclib: %s)', $host, $port, $e->getMessage()) . self::serverDisconnectReason($client), previous: $e);
@@ -728,6 +730,16 @@ class sshmanager extends eqLogic {
         $errorOutput = $ssh->getStdError();
         $disconnectReason = self::serverDisconnectReason($ssh);
 
+        // Délai dépassé : la commande est arrêtée sur l'hôte par un signal envoyé sur son canal, avant la fermeture de
+        // la connexion (fermer la connexion seule ne l'arrête pas).
+        $signalSent = false;
+        if ($status === sshmanager_commandStatus::TimedOut && $ssh instanceof sshmanager_sshClient) {
+            try {
+                $signalSent = $ssh->sendSignal('TERM');
+            } catch (\RuntimeException $e) {
+                log::add(__CLASS__, 'debug', $this->logPrefix($label) . 'TERM signal not sent (phpseclib: ' . $e->getMessage() . ')');
+            }
+        }
         if ($status !== sshmanager_commandStatus::Completed) {
             self::disconnectClient((int) $this->getId(), false, true);
         }
@@ -743,7 +755,7 @@ class sshmanager extends eqLogic {
             log::add(__CLASS__, 'debug', $this->logPrefix($label) . 'Stderr: ' . self::oneLine($errorOutput));
         }
         if ($status === sshmanager_commandStatus::TimedOut) {
-            log::add(__CLASS__, 'warning', $this->logPrefix($label) . sprintf('Timeout of %d s exceeded, command abandoned', $timeout));
+            log::add(__CLASS__, 'warning', $this->logPrefix($label) . sprintf($signalSent ? 'Timeout of %d s exceeded, TERM signal sent to the command' : 'Timeout of %d s exceeded, command abandoned', $timeout));
         } elseif ($status === sshmanager_commandStatus::ConnectionLost) {
             log::add(__CLASS__, 'warning', $this->logPrefix($label) . 'Connection lost during command' . $disconnectReason);
         }
@@ -1122,6 +1134,37 @@ final readonly class sshmanager_commandResult {
      */
     public function isSuccess(): bool {
         return $this->status === sshmanager_commandStatus::Completed && $this->exitStatus === 0;
+    }
+}
+
+/**
+ * Connexion SSH de SSH Manager : celle de phpseclib, plus l'envoi d'un signal à la commande en cours (requête
+ * « signal », RFC 4254 § 6.9), que phpseclib ne propose pas. Le serveur l'applique à tout le groupe de processus de
+ * la commande (vérifié avec OpenSSH 8.2 de Synology, 9.2 et 10.0) ; un serveur qui ne la connaît pas l'ignore.
+ * À retirer si phpseclib ajoute cette méthode.
+ */
+class sshmanager_sshClient extends SSH2 {
+    /**
+     * Envoie un signal (nom sans « SIG » : TERM…) à la commande lancée par exec(), si son canal est encore ouvert ;
+     * le serveur ne répond pas à cette requête.
+     *
+     * @return bool false si aucune commande n'a de canal ouvert
+     */
+    public function sendSignal(string $signal): bool {
+        if (!$this->isConnected() || !isset($this->server_channels[self::CHANNEL_EXEC])) {
+            return false;
+        }
+        // Même forme que la requête « exec » de phpseclib (initExec()) : type, canal du serveur, nom de la
+        // requête, réponse demandée (0 : non), valeur.
+        $this->send_binary_packet(Strings::packSSH2(
+            'CNsCs',
+            MessageType::CHANNEL_REQUEST,
+            $this->server_channels[self::CHANNEL_EXEC],
+            'signal',
+            0,
+            $signal
+        ));
+        return true;
     }
 }
 

@@ -219,11 +219,11 @@ Each result is a read-only `sshmanager_commandResult`:
 | `status` | Meaning | Effect on the batch |
 | --- | --- | --- |
 | `sshmanager_commandStatus::Completed` | the command ran to its end; its exit status is in `exitStatus` | the batch goes on |
-| `sshmanager_commandStatus::TimedOut` | the timeout was exceeded; `output` holds what was received until then | the connection is closed, the next command opens a new one |
+| `sshmanager_commandStatus::TimedOut` | the timeout was exceeded; `output` holds what was received until then | a TERM signal is sent to the command, the connection is closed, the next command opens a new one |
 | `sshmanager_commandStatus::ConnectionLost` | the connection was lost during the command | the next command opens a new connection; the lost command is never run again (it may have had an effect) |
 | `sshmanager_commandStatus::Rejected` | not run: empty command, not a string, or `#password#` on a host without password (with `placeholders: true`) | the batch goes on |
 
-A non-zero exit status is not an error of SSH Manager: it is information about the command (`grep -c` returns 1 when it counts nothing), for your plugin to interpret. A timed-out command may still be running on the host, or may have been partly executed: do not rely on its effect.
+A non-zero exit status is not an error of SSH Manager: it is information about the command (`grep -c` returns 1 when it counts nothing), for your plugin to interpret. When a command times out, SSH Manager asks the SSH server to send it a TERM signal (SSH `signal` request): the server stops the whole process group of the command on the host (checked with OpenSSH 8.2 to 10.0). A server that does not support this request ignores it, a command that left the process group (`setsid`, a daemon) is not reached, a command that ignores TERM keeps running, and a process blocked in the kernel cannot be stopped. In any case, the command may have been partly executed: do not rely on its effect.
 
 #### Errors and exceptions
 
