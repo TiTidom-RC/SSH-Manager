@@ -968,8 +968,9 @@ class sshmanager extends eqLogic {
             $output = substr($output, 0, -1);
         }
 
-        $summary = $status->value . ', exit ' . ($exitStatus ?? '-') . ', ' . number_format($duration, 3, '.', '') . ' s';
-        log::add(__CLASS__, 'debug', $this->logPrefix($label) . 'Result (' . $summary . '): ' . self::oneLine($output));
+        // Code de retour et sortie seulement s'ils existent (délai dépassé, connexion perdue : pas de code de retour).
+        $summary = $status->value . ($exitStatus === null ? '' : ', exit ' . $exitStatus) . ', ' . number_format($duration, 3, '.', '') . ' s';
+        log::add(__CLASS__, 'debug', $this->logPrefix($label) . 'Result (' . $summary . ')' . ($output === '' ? '' : ': ' . self::oneLine($output)));
         if ($errorOutput !== '') {
             log::add(__CLASS__, 'debug', $this->logPrefix($label) . 'Stderr: ' . self::oneLine($errorOutput));
         }

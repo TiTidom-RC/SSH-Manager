@@ -52,6 +52,21 @@ final class TimeoutTest extends SshManagerTestCase {
             ['[' . $this->host->getName() . '][attente] Timeout of ' . self::TIMEOUT . ' s exceeded, TERM signal sent to the command'],
             $this->logMessages('sshmanager', 'warning')
         );
+        // Résultat sans code de retour : « exit » absent ; sortie écrite après « : ».
+        $result = $this->logMessagesContaining('[attente] Result (timedOut, ', 'sshmanager', 'debug');
+        $this->assertCount(1, $result);
+        $this->assertMatchesRegularExpression('/Result \(timedOut, [0-9.]+ s\): debut$/', $result[0]);
+    }
+
+    /**
+     * Commande sans sortie : pas de « : » en fin de ligne du résultat.
+     */
+    public function testResultLineWithoutOutputEndsWithTheSummary(): void {
+        $this->runCommand($this->host, 'true');
+
+        $result = $this->logMessagesContaining('Result (completed, exit 0, ', 'sshmanager', 'debug');
+        $this->assertCount(1, $result);
+        $this->assertMatchesRegularExpression('/Result \(completed, exit 0, [0-9.]+ s\)$/', $result[0]);
     }
 
     public function testCallDelayReplacesTheHostDelay(): void {
