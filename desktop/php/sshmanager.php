@@ -168,7 +168,7 @@ $eqLogics = eqLogic::byType($plugin->getId());
                             </div>
 
                             <legend><i class="fas fa-cogs"></i> {{Paramètres spécifiques}}
-                                <a class="btn btn-info btn-xs pull-right" id="bt_sshmanagerTestConnection" title="{{Ouvre une connexion SSH avec la configuration enregistrée de l'équipement, puis la ferme. La clé du serveur est enregistrée à la première connexion}}"><i class="fas fa-plug"></i> {{Tester la connexion}}</a>
+                                <a class="btn btn-info btn-xs tooltips" id="bt_sshmanagerTestConnection" style="margin-left:8px;vertical-align:middle;" title="{{Tester la connexion : ouvre une connexion SSH avec la configuration enregistrée de l'équipement, puis la ferme. La clé du serveur est enregistrée à la première connexion}}"><i class="fas fa-plug"></i></a>
                             </legend>
                             <?php include_file('desktop', 'params.sshmanager.inc', 'php', 'sshmanager'); ?>
 
