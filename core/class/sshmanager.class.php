@@ -440,10 +440,11 @@ class sshmanager extends eqLogic {
     /**
      * Identifiant et mot de passe ou clé privée de l'hôte.
      *
+     * @param string $failureLevel niveau du log d'une clé SSH inutilisable (voir openClient())
      * @return array{string, string|PrivateKey}
      * @throws sshmanager_configurationException|sshmanager_authenticationException
      */
-    private function getAuthenticationData(): array {
+    private function getAuthenticationData(string $failureLevel = 'error'): array {
         $username = (string) $this->getConfiguration(self::CONFIG_USERNAME);
         if ($username === '') {
             throw $this->loggedException(sshmanager_configurationException::class, 'warning', 'Username not configured');
@@ -467,12 +468,12 @@ class sshmanager extends eqLogic {
                 try {
                     $key = PublicKeyLoader::load($sshKey, $passphrase === '' ? null : $passphrase);
                 } catch (PasswordNeededException $e) {
-                    throw $this->loggedException(sshmanager_authenticationException::class, 'error', 'SSH key is encrypted: passphrase not configured', previous: $e);
+                    throw $this->loggedException(sshmanager_authenticationException::class, $failureLevel, 'SSH key is encrypted: passphrase not configured', previous: $e);
                 } catch (NoKeyLoadedException $e) {
-                    throw $this->loggedException(sshmanager_authenticationException::class, 'error', 'Unreadable SSH key: unsupported format or wrong passphrase', previous: $e);
+                    throw $this->loggedException(sshmanager_authenticationException::class, $failureLevel, 'Unreadable SSH key: unsupported format or wrong passphrase', previous: $e);
                 }
                 if (!($key instanceof PrivateKey)) {
-                    throw $this->loggedException(sshmanager_authenticationException::class, 'error', 'Configured SSH key is not a private key');
+                    throw $this->loggedException(sshmanager_authenticationException::class, $failureLevel, 'Configured SSH key is not a private key');
                 }
                 return [$username, $key];
 
@@ -519,11 +520,14 @@ class sshmanager extends eqLogic {
     /**
      * Ouvre et authentifie une nouvelle connexion.
      *
+     * @param string $failureLevel niveau du log d'un échec de connexion, d'authentification ou de clé du serveur :
+     *   'error' par défaut (le Core en fait un message Jeedom), 'warning' pour un test de connexion, dont
+     *   l'utilisateur voit déjà le résultat ; une configuration incomplète reste en warning
      * @throws sshmanager_exception
      */
-    private function openClient(bool $sftp): SSH2 {
+    private function openClient(bool $sftp, string $failureLevel = 'error'): SSH2 {
         [$host, $port, $commandTimeout] = $this->getConnectionData();
-        [$username, $credential] = $this->getAuthenticationData();
+        [$username, $credential] = $this->getAuthenticationData($failureLevel);
         $protocol = $sftp ? 'SFTP' : 'SSH';
         log::add(__CLASS__, 'debug', $this->logPrefix() . "Opening {$protocol} connection to {$host}:{$port} (pid " . getmypid() . ')');
         self::sshDebugLevel();
@@ -532,14 +536,14 @@ class sshmanager extends eqLogic {
         try {
             $client = $sftp ? new SFTP($host, $port, self::CONNECT_TIMEOUT) : new sshmanager_sshClient($host, $port, self::CONNECT_TIMEOUT);
             // Avant l'authentification : ni mot de passe, ni clé, ni commande ne partent vers un serveur dont la clé a changé.
-            $this->checkHostKey($client, $host, $port);
+            $this->checkHostKey($client, $host, $port, $failureLevel);
             $authenticated = $client->login($username, $credential);
         } catch (sshmanager_hostKeyException $e) {
             // Déjà journalisée par checkHostKey().
             self::closeQuietly($client);
             throw $e;
         } catch (\RuntimeException $e) {
-            $exception = $this->loggedException(sshmanager_connectionException::class, 'error', sprintf('Connection to %s:%d failed (phpseclib: %s)', $host, $port, $e->getMessage()) . self::serverDisconnectReason($client), previous: $e);
+            $exception = $this->loggedException(sshmanager_connectionException::class, $failureLevel, sprintf('Connection to %s:%d failed (phpseclib: %s)', $host, $port, $e->getMessage()) . self::serverDisconnectReason($client), previous: $e);
             self::logSshDebug($client, $this->logPrefix(), true);
             self::closeQuietly($client);
             throw $exception;
@@ -550,7 +554,7 @@ class sshmanager extends eqLogic {
             $acceptedMethods = $client->getAuthMethodsToContinue() ?? [];
             $exception = $this->loggedException(
                 sshmanager_authenticationException::class,
-                'error',
+                $failureLevel,
                 sprintf('Authentication failed for %s@%s:%d: check username, password or SSH key', $username, $host, $port)
                     . ($acceptedMethods === [] ? '' : ' (server accepts: ' . implode(', ', $acceptedMethods) . ')')
                     . self::serverDisconnectReason($client)
@@ -573,10 +577,11 @@ class sshmanager extends eqLogic {
      * de la clé enregistrée est demandé au serveur, pour qu'un serveur qui a plusieurs clés (ed25519, ECDSA, RSA)
      * présente toujours la même. Décochée (par défaut) : une clé différente est enregistrée, avec un avertissement.
      *
+     * @param string $failureLevel niveau du log d'une clé refusée (voir openClient())
      * @throws sshmanager_hostKeyException signature invalide ; en vérification stricte, clé différente ou type enregistré plus proposé par le serveur
      * @throws \RuntimeException échec de connexion (phpseclib)
      */
-    private function checkHostKey(SSH2 $client, string $host, int $port): void {
+    private function checkHostKey(SSH2 $client, string $host, int $port, string $failureLevel = 'error'): void {
         $recorded = $this->recordedHostKey();
         $sameTarget = $recorded !== null && $recorded['host'] === $host && $recorded['port'] === $port;
         $strict = config::byKey('strictHostKey', __CLASS__, '0') == '1';
@@ -594,13 +599,13 @@ class sshmanager extends eqLogic {
             }
             throw $this->loggedException(
                 sshmanager_hostKeyException::class,
-                'error',
+                $failureLevel,
                 sprintf('Server host key changed for %s:%d: the server no longer offers a %s key (recorded: %s); connection refused before authentication', $host, $port, $recorded['type'], self::hostKeyFingerprint($recorded['key'])),
                 previous: $e
             );
         }
         if ($serverKey === null) {
-            throw $this->loggedException(sshmanager_hostKeyException::class, 'error', sprintf('Server host key signature invalid for %s:%d: connection refused before authentication', $host, $port));
+            throw $this->loggedException(sshmanager_hostKeyException::class, $failureLevel, sprintf('Server host key signature invalid for %s:%d: connection refused before authentication', $host, $port));
         }
 
         [$type, $key] = self::parsedHostKey($serverKey);
@@ -610,7 +615,7 @@ class sshmanager extends eqLogic {
             }
             $change = sprintf('Server host key changed for %s:%d: expected %s %s, received %s %s', $host, $port, $recorded['type'], self::hostKeyFingerprint($recorded['key']), $type, self::hostKeyFingerprint($key));
             if ($strict) {
-                throw $this->loggedException(sshmanager_hostKeyException::class, 'error', $change . '; connection refused before authentication');
+                throw $this->loggedException(sshmanager_hostKeyException::class, $failureLevel, $change . '; connection refused before authentication');
             }
             log::add(__CLASS__, 'warning', $this->logPrefix() . $change . '; new key recorded (strict host key checking disabled)');
         }
@@ -722,7 +727,8 @@ class sshmanager extends eqLogic {
      * @throws sshmanager_exception déjà journalisée là où elle est levée
      */
     public function testConnection(): array {
-        $client = $this->openClient(false);
+        // Échecs en warning : l'utilisateur voit le résultat du test, sans message Jeedom (le Core en crée un par error).
+        $client = $this->openClient(false, 'warning');
         try {
             [$type, $key] = self::parsedHostKey((string) $client->getServerPublicHostKey());
         } finally {

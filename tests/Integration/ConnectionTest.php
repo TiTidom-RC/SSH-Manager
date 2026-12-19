@@ -157,6 +157,10 @@ final class ConnectionTest extends SshManagerTestCase {
         $this->assertSame(['[New host] Username not configured'], $this->logMessages('sshmanager', 'warning'));
     }
 
+    /**
+     * Échecs d'un test de connexion : exception de la bonne classe, journalisée en warning et jamais en error (le
+     * Core crée un message Jeedom pour chaque error, alors que l'utilisateur voit déjà le résultat du test).
+     */
     public function testConnectionTestFailuresKeepTheirExceptionType(): void {
         $failures = [
             \sshmanager_authenticationException::class => HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_PASS'), 'mot-de-passe-faux'),
@@ -172,5 +176,21 @@ final class ConnectionTest extends SshManagerTestCase {
             }
         }
         $this->assertSame([], $this->logMessagesContaining('Connection test succeeded'));
+        $this->assertSame([], $this->logMessages('sshmanager', 'error'));
+        $this->assertCount(3, $this->logMessages('sshmanager', 'warning'));
+    }
+
+    /**
+     * Le même échec sur une commande reste en error : personne ne regarde l'écran, le message Jeedom prévient.
+     */
+    public function testCommandConnectionFailureStaysAnError(): void {
+        $host = HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_PASS'), 'mot-de-passe-faux');
+
+        try {
+            \sshmanager::checkConnection($host->getId());
+            $this->fail('sshmanager_authenticationException attendue');
+        } catch (\sshmanager_authenticationException) {
+            $this->assertCount(1, $this->logMessages('sshmanager', 'error'));
+        }
     }
 }
