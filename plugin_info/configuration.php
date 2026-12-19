@@ -25,18 +25,18 @@ if (!isConnect()) {
 
 $_branchSSHManager = config::byKey('pluginBranch', 'sshmanager', 'N/A');
 
-if (strpos($_branchSSHManager, 'stable') !== false) {
-    $_labelBranchSSHM = '<span class="label label-success">' . htmlspecialchars($_branchSSHManager) . '</span>';
-} elseif (strpos($_branchSSHManager, 'beta') !== false) {
-    $_labelBranchSSHM = '<span class="label label-warning">' . htmlspecialchars($_branchSSHManager) . '</span>';
-} elseif (strpos($_branchSSHManager, 'dev') !== false) {
-    $_labelBranchSSHM = '<span class="label label-danger">' . htmlspecialchars($_branchSSHManager) . '</span>';
-} elseif ($_branchSSHManager !== '' && $_branchSSHManager !== 'N/A') {
-    // Autre branche GitHub (installation de développement) : son nom, tel quel
-    $_labelBranchSSHM = '<span class="label label-info">' . htmlspecialchars($_branchSSHManager) . '</span>';
-} else {
-    $_labelBranchSSHM = '<span class="label label-info">N/A</span>';
-}
+// Étiquette de la branche installée, par son nom tel quel : couleur selon stable, beta ou dev, bleue pour une autre
+// branche GitHub (installation de développement) ou une branche inconnue (N/A).
+$_branchLabel = function (string $branch): string {
+    $color = match (true) {
+        str_contains($branch, 'stable') => 'success',
+        str_contains($branch, 'beta') => 'warning',
+        str_contains($branch, 'dev') => 'danger',
+        default => 'info',
+    };
+    return '<span class="label label-' . $color . '">' . htmlspecialchars($branch !== '' ? $branch : 'N/A') . '</span>';
+};
+$_labelBranchSSHM = $_branchLabel($_branchSSHManager);
 
 ?>
 
