@@ -253,7 +253,7 @@ class sshmanager extends eqLogic {
      */
     public static function closeAllConnections(): void {
         foreach ([false, true] as $sftp) {
-            foreach (array_keys($sftp ? self::$sftpClients : self::$sshClients) as $eqLogicId) {
+            foreach (array_keys($sftp ? self::$_sftpClients : self::$_sshClients) as $eqLogicId) {
                 self::disconnectClient($eqLogicId, $sftp);
             }
         }
@@ -330,7 +330,7 @@ class sshmanager extends eqLogic {
     }
 
     /** Niveau du journal de phpseclib pour ce processus (0 : désactivé), fixé à la première connexion. */
-    private static ?int $sshDebugLevel = null;
+    private static ?int $_sshDebugLevel = null;
 
     /**
      * Niveau du débogage SSH, d'après l'option du plugin. Les constantes de phpseclib sont globales au
@@ -338,8 +338,8 @@ class sshmanager extends eqLogic {
      * l'option est active ; si un autre plugin les a déjà définies autrement, le journal reste désactivé.
      */
     private static function sshDebugLevel(): int {
-        if (self::$sshDebugLevel !== null) {
-            return self::$sshDebugLevel;
+        if (self::$_sshDebugLevel !== null) {
+            return self::$_sshDebugLevel;
         }
         $level = match (config::byKey('sshDebug', __CLASS__, 'off')) {
             // Type et durées de chaque paquet, écrits à la fermeture de chaque connexion.
@@ -359,7 +359,7 @@ class sshmanager extends eqLogic {
                 }
             }
         }
-        return self::$sshDebugLevel = $level;
+        return self::$_sshDebugLevel = $level;
     }
 
     /**
@@ -367,7 +367,7 @@ class sshmanager extends eqLogic {
      * seulement après un échec au niveau complet.
      */
     private static function logSshDebug(?SSH2 $client, string $prefix, bool $failure): void {
-        $level = self::$sshDebugLevel ?? 0;
+        $level = self::$_sshDebugLevel ?? 0;
         if ($client === null || $level === 0 || ($level === SSH2::LOG_COMPLEX && !$failure)) {
             return;
         }
@@ -482,13 +482,13 @@ class sshmanager extends eqLogic {
     }
 
     /** @var array<int, SSH2> connexions SSH ouvertes, par ID d'hôte */
-    private static array $sshClients = [];
+    private static array $_sshClients = [];
 
     /** @var array<int, SFTP> connexions SFTP ouvertes, par ID d'hôte */
-    private static array $sftpClients = [];
+    private static array $_sftpClients = [];
 
     /** @var array<int, string> préfixe de log des hôtes qui ont une connexion ouverte, par ID d'hôte */
-    private static array $clientLogPrefixes = [];
+    private static array $_clientLogPrefixes = [];
 
     /**
      * Connexion SSH ou SFTP de l'hôte : celle en cache si elle est toujours ouverte, sinon une nouvelle.
@@ -497,7 +497,7 @@ class sshmanager extends eqLogic {
      */
     private function getClient(bool $sftp): SSH2 {
         $eqLogicId = (int) $this->getId();
-        $client = $sftp ? (self::$sftpClients[$eqLogicId] ?? null) : (self::$sshClients[$eqLogicId] ?? null);
+        $client = $sftp ? (self::$_sftpClients[$eqLogicId] ?? null) : (self::$_sshClients[$eqLogicId] ?? null);
         if ($client !== null) {
             if ($client->isConnected() && $client->isAuthenticated()) {
                 return $client;
@@ -508,11 +508,11 @@ class sshmanager extends eqLogic {
 
         $client = $this->openClient($sftp);
         if ($sftp) {
-            self::$sftpClients[$eqLogicId] = $client;
+            self::$_sftpClients[$eqLogicId] = $client;
         } else {
-            self::$sshClients[$eqLogicId] = $client;
+            self::$_sshClients[$eqLogicId] = $client;
         }
-        self::$clientLogPrefixes[$eqLogicId] = $this->logPrefix();
+        self::$_clientLogPrefixes[$eqLogicId] = $this->logPrefix();
         return $client;
     }
 
@@ -746,19 +746,19 @@ class sshmanager extends eqLogic {
      * @param bool $failure fermeture après un échec (délai dépassé, connexion perdue, erreur de protocole ou de transfert)
      */
     private static function disconnectClient(int $eqLogicId, bool $sftp, bool $failure = false): void {
-        $client = $sftp ? (self::$sftpClients[$eqLogicId] ?? null) : (self::$sshClients[$eqLogicId] ?? null);
+        $client = $sftp ? (self::$_sftpClients[$eqLogicId] ?? null) : (self::$_sshClients[$eqLogicId] ?? null);
         if ($sftp) {
-            unset(self::$sftpClients[$eqLogicId]);
+            unset(self::$_sftpClients[$eqLogicId]);
         } else {
-            unset(self::$sshClients[$eqLogicId]);
+            unset(self::$_sshClients[$eqLogicId]);
         }
-        self::logSshDebug($client, self::$clientLogPrefixes[$eqLogicId] ?? '', $failure);
+        self::logSshDebug($client, self::$_clientLogPrefixes[$eqLogicId] ?? '', $failure);
         self::closeQuietly($client);
     }
 
     private function internalCloseConnection(): void {
         $eqLogicId = (int) $this->getId();
-        $opened = isset(self::$sshClients[$eqLogicId]) || isset(self::$sftpClients[$eqLogicId]);
+        $opened = isset(self::$_sshClients[$eqLogicId]) || isset(self::$_sftpClients[$eqLogicId]);
         self::disconnectClient($eqLogicId, false);
         self::disconnectClient($eqLogicId, true);
         if ($opened) {
