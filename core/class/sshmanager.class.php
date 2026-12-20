@@ -1620,7 +1620,7 @@ class sshmanagerCmd extends cmd {
             }
             $details = [];
             foreach ($failures as $name => $failure) {
-                $details[] = $name . ' (' . self::refreshFailureMessage($failure) . ')';
+                $details[] = $name . ' — ' . self::refreshFailureMessage($failure);
             }
             return sprintf(__('Commandes non mises à jour : %s', __FILE__), implode(' ; ', $details));
         }

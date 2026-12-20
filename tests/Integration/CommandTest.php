@@ -155,7 +155,7 @@ final class CommandTest extends SshManagerTestCase {
             $refreshAll->execute([]);
             $this->fail('Exception attendue');
         } catch (\Exception $exception) {
-            $this->assertSame('Commandes non mises à jour : deuxieme (La commande SSH a échoué : code de retour 2)', $exception->getMessage());
+            $this->assertSame('Commandes non mises à jour : deuxieme — La commande SSH a échoué : code de retour 2', $exception->getMessage());
         }
         $this->assertSame('un', $ok->getLastValue(), 'les autres valeurs sont mises à jour');
     }
