@@ -179,7 +179,8 @@ class sshmanager extends eqLogic {
      * Où cet hôte est utilisé dans Jeedom, pour l'encart « Références » de sa page : ce que le Core trouve pour
      * l'équipement et pour chacune de ses commandes (eqLogic::getUsedBy() et cmd::getUsedBy() : équipements,
      * commandes, scénarios, résumés, interactions, vues, designs, et les plugins par customUsedBy()), sans doublon,
-     * sans l'hôte ni ses propres commandes.
+     * sans l'hôte ni ses propres commandes. Le Core y interroge customUsedBy() de tous les plugins actifs : un objet
+     * dont la recherche échoue (plugin en erreur) est sauté, avec un avertissement, pour que l'encart montre le reste.
      *
      * @return array<string, array<int|string, object>> objets par type (eqLogic, cmd, scenario, object, interactDef,
      *   view, plan, plan3d), rangés par ID
@@ -188,10 +189,16 @@ class sshmanager extends eqLogic {
         $types = array('eqLogic', 'cmd', 'scenario', 'object', 'interactDef', 'view', 'plan', 'plan3d');
         $usage = array_fill_keys($types, array());
         $ownCmdIds = array();
-        $sources = array($this->getUsedBy());
-        foreach ($this->getCmd() as $cmd) {
-            $ownCmdIds[] = $cmd->getId();
-            $sources[] = $cmd->getUsedBy();
+        $sources = array();
+        foreach (array_merge(array($this), $this->getCmd()) as $searched) {
+            if ($searched instanceof cmd) {
+                $ownCmdIds[] = $searched->getId();
+            }
+            try {
+                $sources[] = $searched->getUsedBy();
+            } catch (\Throwable $e) {
+                log::add(__CLASS__, 'warning', '[' . $this->getName() . '][UsedBy] Recherche impossible pour ' . $searched->getHumanName() . ' : ' . $e->getMessage());
+            }
         }
         foreach ($sources as $usedBy) {
             // Réponses des plugins (customUsedBy) : rangées selon leur classe ; un objet d'un autre type n'est pas affichable.
