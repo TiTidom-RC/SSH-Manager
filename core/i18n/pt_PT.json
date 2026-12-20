@@ -1,9 +1,18 @@
 {
     "plugins\/sshmanager\/core\/ajax\/sshmanager.ajax.php": {
         "401 - Accès non autorisé": "401 - Acesso não autorizado",
+        "Aucune": "Não",
         "Aucune méthode correspondante à : ": "Nenhum método correspondente a :",
+        "Commande(s)": "Encomenda(s)",
+        "Design(s)": "Design(s)",
+        "Design(s) 3D": "Projetos em 3D",
         "Equipement SSH introuvable": "Equipamento SSH não encontrado",
-        "ID manquant": "ID ausente"
+        "Equipement(s)": "Equipamento(s)",
+        "ID manquant": "ID ausente",
+        "Interaction(s)": "Interação(ões)",
+        "Résumé(s)": "Resumo(s)",
+        "Scénario(s)": "Cenário(s)",
+        "Vue(s)": "Vista(s)"
     },
     "plugins\/sshmanager\/core\/class\/sshmanager.class.php": {
         "%s cronCmd :: %s": "%s cronCmd :: %s",
