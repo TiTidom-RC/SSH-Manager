@@ -265,7 +265,7 @@
                 if (data.state != 'ok') {
                     jeedomUtils.showAlert({
                         title: "SSH Manager - UsedBy",
-                        message: "Error :: Retrieving children eqLogic !",
+                        message: data.result,
                         level: 'warning',
                         emptyBefore: false
                     });
