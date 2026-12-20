@@ -30,6 +30,8 @@ final class JeedomCoreFake {
      * @var array<string, array<int, array<string, array<object>>|\Throwable>>
      */
     public static array $usedBy = [];
+    /** @var list<array{class: string, method: string, options: mixed}> appels de utils::executeAsync() */
+    public static array $asyncCalls = [];
     public static int $nextEqLogicId = 1;
     public static int $nextCmdId = 1;
 
@@ -40,6 +42,7 @@ final class JeedomCoreFake {
         self::$config = [];
         self::$logs = [];
         self::$usedBy = [];
+        self::$asyncCalls = [];
         self::$nextEqLogicId = 1;
         self::$nextCmdId = 1;
     }
@@ -89,6 +92,17 @@ function __($_content, $_name = '') {
 }
 
 class utils {
+    /**
+     * utils::executeAsync : le vrai Core lance une tâche cron unique en arrière-plan ; ici, l'appel est seulement
+     * enregistré (JeedomCoreFake::$asyncCalls), rien n'est exécuté.
+     */
+    public static function executeAsync($class, $method, $options = null, $datetime = 'now') {
+        if (!method_exists($class, $method)) {
+            throw new InvalidArgumentException("Method provided for executeAsync does not exist: {$class}::{$method}");
+        }
+        JeedomCoreFake::$asyncCalls[] = ['class' => $class, 'method' => $method, 'options' => $options];
+    }
+
     /**
      * utils::getJsonAttr : valeur par défaut si la clé est absente ou vide ('').
      */

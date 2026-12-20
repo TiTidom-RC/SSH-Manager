@@ -1233,16 +1233,24 @@ class sshmanager extends eqLogic {
             }
         }
 
+        // Rafraîchissement à la sauvegarde : en arrière-plan (tâche cron unique, comme l'auto-rafraîchissement), pour que
+        // la sauvegarde n'attende pas la connexion à l'hôte (jusqu'à 10 s s'il est injoignable, plus le temps des commandes).
         if ($this->getIsEnable() == 1 && config::byKey('refreshOnSave', 'sshmanager', '1') == '1') {
-            log::add(__CLASS__, 'debug', '[' . $this->getName() . '] Refreshing equipment after save');
-            $this->refreshAllInfo();
+            if ($this->autoRefreshCmds() === []) {
+                log::add(__CLASS__, 'debug', $this->logPrefix('RefreshOnSave') . 'No command to refresh');
+            } else {
+                utils::executeAsync(__CLASS__, 'cronEqLogic', ['SSHManager_Id' => (int) $this->getId()]);
+                log::add(__CLASS__, 'debug', $this->logPrefix('RefreshOnSave') . 'Refresh after save started in the background');
+            }
         }
     }
 
     /**
-     * Rafraîchit les commandes info en rafraîchissement automatique.
+     * Commandes info en rafraîchissement automatique.
+     *
+     * @return sshmanagerCmd[]
      */
-    public function refreshAllInfo(): void {
+    private function autoRefreshCmds(): array {
         $cmds = [];
         foreach ($this->getCmd('info') as $cmd) {
             /** @var sshmanagerCmd $cmd */
@@ -1250,6 +1258,14 @@ class sshmanager extends eqLogic {
                 $cmds[] = $cmd;
             }
         }
+        return $cmds;
+    }
+
+    /**
+     * Rafraîchit les commandes info en rafraîchissement automatique.
+     */
+    public function refreshAllInfo(): void {
+        $cmds = $this->autoRefreshCmds();
         if ($cmds === []) {
             log::add(__CLASS__, 'debug', $this->logPrefix('RefreshAllInfo') . 'No command to refresh');
             return;
