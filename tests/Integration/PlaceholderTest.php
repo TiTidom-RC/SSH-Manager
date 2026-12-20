@@ -101,4 +101,34 @@ final class PlaceholderTest extends SshManagerTestCase {
         $this->assertSame('#username#', $kept['brut']->output);
         $this->assertSame(SshTestEnv::get('SSH_TEST_USER_PASS'), $replaced['mot-clé']->output);
     }
+
+    public function testClientSecretsAreSentProtectedButNeverLogged(): void {
+        $host = self::passwordHost();
+        // Apostrophe, espace et métacaractères : la valeur reste un seul argument, jamais interprétée par le shell.
+        $secret = "s3cr'et \$(touch " . $this->marker . ') ;x';
+
+        $results = \sshmanager::executeCmds($host->getId(), ['secret' => 'printf %s #nutpassword#'], secrets: ['#nutpassword#' => $secret]);
+
+        $this->assertSame($secret, $results['secret']->output);
+        $this->assertCount(1, $this->logMessagesContaining('Command: printf %s #nutpassword#', 'sshmanager', 'debug'));
+        $this->assertFalse($this->runCommand($host, 'test -e ' . escapeshellarg($this->marker))->isSuccess(), 'valeur exécutée');
+        // La sortie de la commande, journalisée elle aussi, contient ici le secret : on ne vérifie que la commande.
+        foreach ($this->logMessagesContaining('Command:', 'sshmanager', 'debug') as $message) {
+            $this->assertStringNotContainsString('s3cr', $message);
+        }
+    }
+
+    public function testInvalidSecretKeywordRejectsTheCall(): void {
+        $host = self::passwordHost();
+
+        foreach (['nutpassword', '#NutPassword#', '#password#', '#select#'] as $keyword) {
+            try {
+                \sshmanager::executeCmds($host->getId(), ['secret' => 'true'], secrets: [$keyword => 'x']);
+                $this->fail('sshmanager_configurationException attendue pour ' . $keyword);
+            } catch (\sshmanager_configurationException $exception) {
+                $this->assertSame('Invalid secret keyword: ' . $keyword . ' (expected #name#, lowercase, not a host or action keyword)', $exception->getMessage());
+            }
+        }
+        $this->assertSame([], $this->logMessagesContaining('Opening SSH connection'), 'aucune connexion ouverte');
+    }
 }

@@ -177,10 +177,12 @@ public static function getRemoteHosts(): array {}
  * @param array<string|int, string> $commands label => shell command
  * @param ?int $timeout timeout of each command, in seconds; the host's Timeout setting if null
  * @param bool $placeholders replace the host placeholders (#password#, #username#, #host#, #port#)
+ * @param array<string, string> $secrets secret values of your plugin, by placeholder (#name#): replaced, quoted
+ *   for the shell, in the command that runs; the log keeps the placeholder
  * @return array<string|int, sshmanager_commandResult> results, with the keys of $commands
  * @throws sshmanager_exception
  */
-public static function executeCmds(int $hostId, array $commands, ?int $timeout = null, bool $placeholders = false): array {}
+public static function executeCmds(int $hostId, array $commands, ?int $timeout = null, bool $placeholders = false, array $secrets = []): array {}
 ```
 
 Example:
@@ -202,6 +204,7 @@ if ($results['uptime']->isSuccess()) {
 - **Timeout of each command**: the `$timeout` argument (at least 1 second), otherwise the *Timeout* setting of the host (30 s by default). Arguments after `$commands` can be given by name: `sshmanager::executeCmds($hostId, $commands, timeout: 5)`. Opening and authenticating the connection has its own fixed timeout of 10 s.
 - **Output**: returned as is, only without its final line break. Remove spaces or line breaks yourself if your use needs it (`trim()`, `explode("\n", ...)`).
 - **Placeholders** (`placeholders: true`): for commands **typed by the user** of your plugin (custom commands), SSH Manager replaces `#password#`, `#username#`, `#host#` and `#port#` with the values of the host, each one already quoted for the shell (`echo #password# | sudo -S -p '' apt update`). The password never reaches your plugin, and the log of SSH Manager shows the command with its placeholders, never their values. A command that uses `#password#` on a host without password (SSH key) is not run (`Rejected`). Never enable it for the commands of your own plugin: a `#password#` in them, or in a value inserted into them, would be replaced. Off by default.
+- **Secrets of your plugin** (`secrets: ['#name#' => $value]`): for a secret your plugin must put in a command (a password of another service, a user name), write a placeholder in the command and pass the value in `$secrets`. SSH Manager replaces it, quoted for the shell, only in the command that runs, and its log shows the placeholder: `executeCmds($hostId, ['set' => 'upsrw -u #nutuser# -p #nutpassword# ups'], secrets: ['#nutuser#' => $user, '#nutpassword#' => $password])`. A placeholder is written `#name#` (lowercase letters, digits, `_`) and cannot be a host placeholder (`#password#`…) or an action value (`#slider#`…): otherwise the call throws a `sshmanager_configurationException`. Independent of `$placeholders`. The output of the command is logged as received: a command that prints the secret shows it.
 
 #### Command results
 
@@ -350,7 +353,7 @@ Close the connections when your plugin is done, so that they do not stay open un
 
 | SSH Manager 1.x | SSH Manager 2.0 |
 | --- | --- |
-| `executeCmds($hostId, $commands, $cmdName)`: string or array of strings in, string or array of strings out | `executeCmds(int $hostId, array $commands, ?int $timeout = null, bool $placeholders = false)`: array in, array of `sshmanager_commandResult` out; the keys replace `$cmdName` |
+| `executeCmds($hostId, $commands, $cmdName)`: string or array of strings in, string or array of strings out | `executeCmds(int $hostId, array $commands, ?int $timeout = null, bool $placeholders = false, array $secrets = [])`: array in, array of `sshmanager_commandResult` out; the keys replace `$cmdName` |
 | `checkSSHConnection($hostId)`: `bool` | `checkConnection(int $hostId)`: throws an exception on failure |
 | `checkSFTPConnection($hostId)` | removed: SFTP is checked when a file is transferred |
 | `sendFile($hostId, $localFile, $remoteFile, $resume)`: `bool` | `uploadFile(...)`: throws an exception on failure |

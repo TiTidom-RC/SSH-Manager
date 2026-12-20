@@ -267,11 +267,13 @@ class sshmanager extends eqLogic {
      * @param ?int $timeout délai de chaque commande, en secondes ; délai de l'hôte si null
      * @param bool $placeholders remplace les mots-clés de l'hôte (#password#, #username#, #host#, #port#) ; à
      *   réserver aux commandes saisies par l'utilisateur, jamais aux commandes du plugin client
+     * @param array<string, string> $secrets valeurs secrètes du plugin client, par mot-clé (#nom#, minuscules) :
+     *   remplacées, protégées pour le shell, dans la commande exécutée ; le log garde le mot-clé
      * @return array<string|int, sshmanager_commandResult> résultats, avec les clés de $commands
      * @throws sshmanager_exception
      */
-    public static function executeCmds(int $hostId, array $commands, ?int $timeout = null, bool $placeholders = false): array {
-        return self::hostById($hostId)->internalExecuteCmds($commands, $timeout, $placeholders);
+    public static function executeCmds(int $hostId, array $commands, ?int $timeout = null, bool $placeholders = false, array $secrets = []): array {
+        return self::hostById($hostId)->internalExecuteCmds($commands, $timeout, $placeholders, [], $secrets);
     }
 
     /**
@@ -983,6 +985,29 @@ class sshmanager extends eqLogic {
         return $values;
     }
     /**
+     * Valeurs secrètes d'un plugin client, chacune protégée pour le shell. Un mot-clé s'écrit #nom# (minuscules,
+     * chiffres, _) et ne peut pas être un mot-clé de l'hôte ni d'une action.
+     *
+     * @param array<mixed, mixed> $secrets
+     * @return array<string, string>
+     * @throws sshmanager_configurationException appel invalide
+     */
+    private function secretValues(array $secrets): array {
+        $values = [];
+        foreach ($secrets as $keyword => $value) {
+            if (!is_string($keyword) || preg_match('/^#[a-z][a-z0-9_]*#$/', $keyword) !== 1
+                || in_array($keyword, ['#password#', '#username#', '#host#', '#port#', '#slider#', '#select#', '#title#', '#message#', '#color#'], true)) {
+                throw $this->loggedException(sshmanager_configurationException::class, 'warning', sprintf('Invalid secret keyword: %s (expected #name#, lowercase, not a host or action keyword)', is_string($keyword) ? $keyword : (string) $keyword));
+            }
+            if (!is_string($value)) {
+                throw $this->loggedException(sshmanager_configurationException::class, 'warning', sprintf('Invalid secret value for %s: string expected', $keyword));
+            }
+            $values[$keyword] = self::shellQuote($value);
+        }
+        return $values;
+    }
+
+    /**
      * Valeur entre apostrophes pour un shell POSIX (sh, bash, BusyBox ash), chaque apostrophe remplacée par '\''.
      * Pas escapeshellarg() : selon la langue du processus PHP (LC_CTYPE), il retire les caractères non ASCII.
      */
@@ -994,20 +1019,23 @@ class sshmanager extends eqLogic {
      * @param array<string|int, mixed> $commands
      * @param bool $placeholders remplace les mots-clés de l'hôte
      * @param array<string, string> $values valeurs de l'action, remplacées dans la même passe (commandes du plugin)
+     * @param array<string, string> $secrets valeurs secrètes du plugin client (voir executeCmds)
      * @return array<string|int, sshmanager_commandResult>
      * @throws sshmanager_exception
      */
-    private function internalExecuteCmds(array $commands, ?int $timeout, bool $placeholders = false, array $values = []): array {
+    private function internalExecuteCmds(array $commands, ?int $timeout, bool $placeholders = false, array $values = [], array $secrets = []): array {
         if ($commands === []) {
             return [];
         }
         if ($timeout !== null && $timeout < 1) {
             throw $this->loggedException(sshmanager_configurationException::class, 'warning', sprintf('Invalid call timeout: %d (at least 1 second)', $timeout));
         }
+        $secretValues = $this->secretValues($secrets);
         if ($timeout === null) {
             [, , $timeout] = $this->getConnectionData();
         }
-        $hostValues = $placeholders ? $this->placeholderValues() : [];
+        // Valeurs jamais journalisées : mots-clés de l'hôte et secrets du plugin client
+        $hostValues = ($placeholders ? $this->placeholderValues() : []) + $secretValues;
 
         $results = [];
         foreach ($commands as $label => $command) {
