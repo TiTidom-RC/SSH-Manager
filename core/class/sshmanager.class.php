@@ -1263,54 +1263,76 @@ class sshmanager extends eqLogic {
 
     /**
      * Rafraîchit les commandes info en rafraîchissement automatique.
+     *
+     * @return array<string|int, sshmanager_commandResult|sshmanager_exception> commandes non mises à jour (voir refreshInfoCmds)
      */
-    public function refreshAllInfo(): void {
+    public function refreshAllInfo(): array {
         $cmds = $this->autoRefreshCmds();
         if ($cmds === []) {
             log::add(__CLASS__, 'debug', $this->logPrefix('RefreshAllInfo') . 'No command to refresh');
-            return;
+            return [];
         }
-        $this->refreshInfoCmds($cmds);
+        return $this->refreshInfoCmds($cmds);
     }
 
     /**
      * Rafraîchit des commandes info de l'hôte en un seul lot, puis ferme la connexion. Une valeur n'est publiée
-     * que si sa commande se termine avec le code de retour 0 ; un échec est journalisé, pas levé.
+     * que si sa commande se termine avec le code de retour 0 ; un échec est journalisé, pas levé : il est rendu à
+     * l'appelant, qui le signale s'il s'agit d'une action (commande Refresh, Rafraichir).
      *
      * @param sshmanagerCmd[] $cmds
+     * @return array<string|int, sshmanager_commandResult|sshmanager_exception> commandes non mises à jour, par nom :
+     *   leur résultat, ou l'exception qui a empêché de les exécuter (déjà journalisée)
      */
-    public function refreshInfoCmds(array $cmds): void {
+    public function refreshInfoCmds(array $cmds): array {
         /** @var array<string|int, sshmanagerCmd> $cmdsByName */
         $cmdsByName = [];
         $commands = [];
+        $failures = [];
         foreach ($cmds as $cmd) {
             if ($cmd->getType() != 'info' || trim((string) $cmd->getConfiguration('ssh-command')) === '') {
                 log::add(__CLASS__, 'warning', $this->logPrefix($cmd->getName()) . 'Cannot refresh: command is not of type info or has no SSH command');
+                $failures[$cmd->getName()] = new sshmanager_commandResult($cmd->getName(), sshmanager_commandStatus::Rejected, '', '', null, 0.0);
                 continue;
             }
             $cmdsByName[$cmd->getName()] = $cmd;
             $commands[$cmd->getName()] = $cmd->getConfiguration('ssh-command');
         }
 
+        $exception = null;
         try {
             $results = $this->internalExecuteCmds($commands, null, true);
         } catch (sshmanager_exception $e) {
             // Déjà journalisée ; les commandes déjà exécutées sont publiées.
             $results = $e->getResults();
+            $exception = $e;
         } finally {
             $this->internalCloseConnection();
         }
 
-        foreach ($results as $name => $result) {
-            $cmdsByName[$name]->publishResult($result);
+        foreach ($cmdsByName as $name => $cmd) {
+            if (isset($results[$name])) {
+                if (!$cmd->publishResult($results[$name])) {
+                    $failures[$name] = $results[$name];
+                }
+            } elseif ($exception !== null) {
+                $failures[$name] = $exception;
+            }
         }
+        return $failures;
     }
 
     public static function cronCmd($_options) {
         $cmd = cmd::byId($_options['cmd_id']);
         if (is_object($cmd)) {
             try {
-                $cmd->execute();
+                if ($cmd instanceof sshmanagerCmd && $cmd->isRefresh()) {
+                    // Rafraîchissement programmé : comme l'auto-rafraîchissement de l'équipement, un échec reste
+                    // l'avertissement déjà journalisé (pas de message Jeedom à chaque passage).
+                    $cmd->runRefresh();
+                } else {
+                    $cmd->execute();
+                }
             } catch (sshmanager_exception $exc) {
                 // Déjà journalisée là où elle a été levée.
             } catch (\Throwable $exc) {
@@ -1545,21 +1567,33 @@ class sshmanagerCmd extends cmd {
 
     /**
      * Rafraîchit la valeur de cette commande info (voir sshmanager::refreshInfoCmds).
+     *
+     * @return array<string|int, sshmanager_commandResult|sshmanager_exception> vide si la valeur a été mise à jour
      */
-    public function refreshInfo(): void {
+    public function refreshInfo(): array {
         /** @var sshmanager $eqLogic */
         $eqLogic = $this->getEqLogic();
-        $eqLogic->refreshInfoCmds([$this]);
+        return $eqLogic->refreshInfoCmds([$this]);
+    }
+
+    /**
+     * Commande de rafraîchissement : « Rafraichir » de l'équipement (toutes les commandes info) ou commande Refresh
+     * (une commande info cible).
+     */
+    public function isRefresh(): bool {
+        return $this->getLogicalId() == 'refresh' || $this->getConfiguration('cmdType') == 'refresh';
     }
 
     /**
      * Publie la sortie d'une commande info si elle s'est terminée avec le code de retour 0 ; sinon, la valeur
      * n'est pas mise à jour et l'échec est journalisé.
+     *
+     * @return bool true si la valeur a été mise à jour
      */
-    public function publishResult(sshmanager_commandResult $result): void {
+    public function publishResult(sshmanager_commandResult $result): bool {
         if ($result->isSuccess()) {
             $this->getEqLogic()->checkAndUpdateCmd($this, trim($result->output));
-            return;
+            return true;
         }
         if ($result->status === sshmanager_commandStatus::Completed) {
             log::add('sshmanager', 'warning', $this->logPrefix() . self::exitDescription($result) . ', value not updated');
@@ -1567,6 +1601,59 @@ class sshmanagerCmd extends cmd {
             // Délai dépassé, connexion perdue ou rejet : la cause est déjà journalisée par le lot.
             log::add('sshmanager', 'warning', $this->logPrefix() . 'Value not updated (' . $result->status->value . ')');
         }
+        return false;
+    }
+
+    /**
+     * Rafraîchissement (« Rafraichir » : toutes les commandes info ; commande Refresh : sa commande cible), sans
+     * lever d'exception : chaque échec est déjà journalisé en warning.
+     *
+     * @return string|null message traduit pour l'interface si une valeur n'a pas pu être mise à jour, sinon null
+     */
+    public function runRefresh(): ?string {
+        if ($this->getLogicalId() == 'refresh') {
+            /** @var sshmanager $eqLogic */
+            $eqLogic = $this->getEqLogic();
+            $failures = $eqLogic->refreshAllInfo();
+            if ($failures === []) {
+                return null;
+            }
+            $details = [];
+            foreach ($failures as $name => $failure) {
+                $details[] = $name . ' (' . self::refreshFailureMessage($failure) . ')';
+            }
+            return sprintf(__('Commandes non mises à jour : %s', __FILE__), implode(' ; ', $details));
+        }
+
+        // Commande Refresh : rafraîchit sa commande cible, sans exécuter de commande SSH elle-même.
+        $cmd = $this->getConfiguration('cmdToRefresh') != '' ? cmd::byId($this->getConfiguration('cmdToRefresh')) : null;
+        if (!($cmd instanceof sshmanagerCmd)) {
+            log::add('sshmanager', 'warning', $this->logPrefix() . 'Refresh target command missing');
+            return __('Commande à rafraîchir introuvable', __FILE__);
+        }
+        log::add('sshmanager', 'info', '[' . $this->getEqLogic()->getName() . '][' . $cmd->getName() . '] Refreshing command');
+        $failures = $cmd->refreshInfo();
+        if ($failures === []) {
+            return null;
+        }
+        return sprintf(__('Commande %s non mise à jour. %s', __FILE__), $cmd->getName(), self::refreshFailureMessage(reset($failures)));
+    }
+
+    /**
+     * Message traduit d'une commande info non mise à jour par un rafraîchissement, pour l'interface.
+     */
+    private static function refreshFailureMessage(sshmanager_commandResult|sshmanager_exception $failure): string {
+        return $failure instanceof sshmanager_commandResult ? self::failureMessage($failure) : self::exceptionMessage($failure);
+    }
+
+    /**
+     * Message traduit d'une exception de SSH Manager (déjà journalisée), pour l'interface, avec son message en détail.
+     */
+    private static function exceptionMessage(sshmanager_exception $e): string {
+        if ($e instanceof sshmanager_hostKeyException) {
+            return sprintf(__("Connexion refusée : clé du serveur SSH refusée. Si l'équipement distant a été réinstallé, oubliez sa clé dans « Clés des serveurs », sur la page du plugin (%s)", __FILE__), $e->getMessage());
+        }
+        return sprintf(__('Exécution de la commande SSH impossible (%s)', __FILE__), $e->getMessage());
     }
 
     private function logPrefix(): string {
@@ -1684,20 +1771,13 @@ class sshmanagerCmd extends cmd {
     }
 
     public function execute($_options = null) {
-        if ($this->getLogicalId() == 'refresh') {
-            /** @var sshmanager */
-            $eqLogic = $this->getEqLogic();
-            $eqLogic->refreshAllInfo();
-            return true;
-        } elseif ($this->getConfiguration('cmdType') == 'refresh') {
-            // Commande Refresh : rafraîchit sa commande cible, sans exécuter de commande SSH elle-même.
-            $cmd = $this->getConfiguration('cmdToRefresh') != '' ? cmd::byId($this->getConfiguration('cmdToRefresh')) : null;
-            if (!($cmd instanceof sshmanagerCmd)) {
-                log::add('sshmanager', 'warning', $this->logPrefix() . 'Refresh target command missing');
-                return false;
+        // Rafraîchissement : une action, signalée en erreur si une valeur n'a pas pu être mise à jour, comme toute
+        // commande action qui échoue.
+        if ($this->isRefresh()) {
+            $failure = $this->runRefresh();
+            if ($failure !== null) {
+                throw new Exception($failure);
             }
-            log::add('sshmanager', 'info', '[' . $this->getEqLogic()->getName() . '][' . $cmd->getName() . '] Refreshing command');
-            $cmd->refreshInfo();
             return true;
         }
 
@@ -1706,11 +1786,9 @@ class sshmanagerCmd extends cmd {
         $eqLogic = $this->getEqLogic();
         try {
             $result = $eqLogic->executePluginCmd($this, is_array($_options) ? $_options : []);
-        } catch (sshmanager_hostKeyException $e) {
-            throw new Exception(sprintf(__("Connexion refusée : clé du serveur SSH refusée. Si l'équipement distant a été réinstallé, oubliez sa clé dans « Clés des serveurs », sur la page du plugin (%s)", __FILE__), $e->getMessage()), 0, $e);
         } catch (sshmanager_exception $e) {
-            // Déjà journalisée ; message traduit pour l'interface, avec le message de SSH Manager en détail.
-            throw new Exception(sprintf(__('Exécution de la commande SSH impossible (%s)', __FILE__), $e->getMessage()), 0, $e);
+            // Déjà journalisée ; message traduit pour l'interface.
+            throw new Exception(self::exceptionMessage($e), 0, $e);
         }
         if (!$result->isSuccess()) {
             if ($result->status === sshmanager_commandStatus::Completed) {

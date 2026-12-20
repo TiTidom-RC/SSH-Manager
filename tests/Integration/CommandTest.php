@@ -120,11 +120,64 @@ final class CommandTest extends SshManagerTestCase {
         $refresh->setConfiguration('cmdType', 'refresh');
         $refresh->setConfiguration('cmdToRefresh', '999999');
 
+        try {
+            $refresh->execute([]);
+            $this->fail('Exception attendue');
+        } catch (\Exception $exception) {
+            $this->assertSame('Commande à rafraîchir introuvable', $exception->getMessage());
+        }
+        $this->assertSame(['[' . $this->host->getName() . '][rafraichir sans cible] Refresh target command missing'], $this->logMessages('sshmanager', 'warning'));
+        $this->assertFalse($this->runCommand($this->host, 'test -e ' . escapeshellarg($this->marker))->isSuccess());
+    }
+
+    public function testRefreshCommandReportsATargetNotUpdated(): void {
+        $target = $this->command('info', 'string', 'sshm-exit 2', 'cible');
+        $refresh = $this->command('action', 'other', '', 'rafraichir cible');
+        $refresh->setConfiguration('cmdType', 'refresh');
+        $refresh->setConfiguration('cmdToRefresh', $target->getId());
+
+        try {
+            $refresh->execute([]);
+            $this->fail('Exception attendue');
+        } catch (\Exception $exception) {
+            $this->assertSame('Commande cible non mise à jour. La commande SSH a échoué : code de retour 2', $exception->getMessage());
+        }
+        $this->assertSame(['[' . $this->host->getName() . '][cible] Command exited with code 2, value not updated'], $this->logMessages('sshmanager', 'warning'));
+    }
+
+    public function testRefreshAllReportsTheCommandsNotUpdated(): void {
+        $ok = $this->command('info', 'string', 'echo un', 'premiere');
+        $this->command('info', 'string', 'sshm-exit 2', 'deuxieme');
+        $refreshAll = $this->command('action', 'other', '', 'Rafraichir');
+        $refreshAll->setLogicalId('refresh');
+
+        try {
+            $refreshAll->execute([]);
+            $this->fail('Exception attendue');
+        } catch (\Exception $exception) {
+            $this->assertSame('Commandes non mises à jour : deuxieme (La commande SSH a échoué : code de retour 2)', $exception->getMessage());
+        }
+        $this->assertSame('un', $ok->getLastValue(), 'les autres valeurs sont mises à jour');
+    }
+
+    public function testScheduledRefreshFailureStaysAWarning(): void {
+        $target = $this->command('info', 'string', 'sshm-exit 2', 'cible');
+        $refresh = $this->command('action', 'other', '', 'rafraichir cible');
+        $refresh->setConfiguration('cmdType', 'refresh');
+        $refresh->setConfiguration('cmdToRefresh', $target->getId());
+
         \sshmanager::cronCmd(['cmd_id' => $refresh->getId()]);
 
-        $this->assertSame(['[' . $this->host->getName() . '][rafraichir sans cible] Refresh target command missing'], $this->logMessages('sshmanager', 'warning'));
+        $this->assertSame(['[' . $this->host->getName() . '][cible] Command exited with code 2, value not updated'], $this->logMessages('sshmanager', 'warning'));
         $this->assertSame([], $this->logMessages('sshmanager', 'error'));
-        $this->assertFalse($this->runCommand($this->host, 'test -e ' . escapeshellarg($this->marker))->isSuccess());
+    }
+
+    public function testScheduledActionFailureIsAnError(): void {
+        $action = $this->command('action', 'other', 'sshm-exit 1', 'action programmee');
+
+        \sshmanager::cronCmd(['cmd_id' => $action->getId()]);
+
+        $this->assertCount(1, $this->logMessagesContaining('Scheduled run failed (error: La commande SSH a échoué : code de retour 1)', 'sshmanager', 'error'));
     }
 
     /**
