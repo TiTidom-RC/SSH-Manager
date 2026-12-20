@@ -76,7 +76,7 @@
     }
 
     /**
-     * Met une clé SSH en blocs de 64 caractères (format PEM).
+     * Met une clé SSH en blocs de 64 caractères (format PEM). Une clé PuTTY n'est pas modifiée.
      * @param {ParentNode} form - Formulaire de la clé
      */
     function reformatSSHKey(form) {
@@ -86,6 +86,12 @@
         const sshKey = sshKeyField.value.trim();
         if (!sshKey) {
             jeedomUtils.showAlert({ title: 'SSH Manager', message: '{{Le champ de clé SSH est vide}}', level: 'warning', emptyBefore: false });
+            return;
+        }
+
+        // Clé PuTTY (.ppk) : format ligne par ligne, sans blocs de 64 caractères
+        if (/^PuTTY-User-Key-File-\d+:/.test(sshKey)) {
+            jeedomUtils.showAlert({ title: 'SSH Manager', message: '{{Clé PuTTY : aucune mise en forme nécessaire}}', level: 'info', emptyBefore: false });
             return;
         }
 

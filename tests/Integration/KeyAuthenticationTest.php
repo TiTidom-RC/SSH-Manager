@@ -8,9 +8,8 @@ use SshManager\Tests\Support\SshManagerTestCase;
 use SshManager\Tests\Support\SshTestEnv;
 
 /**
- * Authentification par clé, dans les formats qu'un utilisateur colle. La clé PuTTY (.ppk) non chiffrée est
- * acceptée, alors que la FAQ utilisateur la dit non prise en charge : le point « clés PuTTY » de la 2.0 le
- * formalisera. Une phrase de passe absente ou fausse est une exception d'authentification.
+ * Authentification par clé, dans les formats qu'un utilisateur colle, clés PuTTY (.ppk) comprises. Une phrase de
+ * passe absente ou fausse est une exception d'authentification.
  */
 final class KeyAuthenticationTest extends SshManagerTestCase {
     protected function setUp(): void {
@@ -45,7 +44,26 @@ final class KeyAuthenticationTest extends SshManagerTestCase {
         return [
             'OpenSSH ed25519 chiffrée' => ['SSH_TEST_KEY_ED25519_ENC'],
             'RSA PEM chiffrée' => ['SSH_TEST_KEY_RSA_PEM_ENC'],
+            'PuTTY RSA chiffrée' => ['SSH_TEST_KEY_RSA_PEM_ENC_PPK'],
         ];
+    }
+
+    /**
+     * phpseclib 4.0.4 ne lit pas une clé PuTTY ed25519 chiffrée, même avec la bonne phrase de passe : le message
+     * conseille l'export OpenSSH. Ce test échoue dès qu'une version de phpseclib la lit : retirer alors ce message
+     * (isEncryptedPuttyEd25519Key) et ajouter la clé à encryptedKeys().
+     */
+    public function testEncryptedPuttyEd25519KeyAdvisesOpenSshExport(): void {
+        $host = HostFactory::keyHost(SshTestEnv::get('SSH_TEST_USER_KEYENC'), SshTestEnv::get('SSH_TEST_KEY_ED25519_ENC_PPK'), SshTestEnv::get('SSH_TEST_PASSPHRASE'));
+        $message = 'Encrypted PuTTY ed25519 key not supported yet: export it in OpenSSH format (PuTTYgen, Conversions menu)';
+
+        try {
+            \sshmanager::checkConnection($host->getId());
+            $this->fail('sshmanager_authenticationException attendue');
+        } catch (\sshmanager_authenticationException $exception) {
+            $this->assertSame($message, $exception->getMessage());
+        }
+        $this->assertSame(['[' . $host->getName() . '] ' . $message], $this->logMessages('sshmanager', 'error'));
     }
 
     #[DataProvider('encryptedKeys')]
