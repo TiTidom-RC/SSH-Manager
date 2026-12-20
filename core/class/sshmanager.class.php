@@ -147,20 +147,84 @@ class sshmanager extends eqLogic {
         return $CommunityInfo;
     }
 
+    /**
+     * Appelée par le Core (getUsedBy() des équipements, commandes et scénarios), pour le graphique des liens : quels
+     * objets de SSH Manager utilisent l'objet $_type n° $_id. Réponse : pour un hôte SSH Manager, les équipements des
+     * plugins clients qui l'utilisent, que le Core ne trouve pas seul ; rien pour un autre objet. Les objets renvoyés
+     * doivent être des objets du Core : le graphique appelle leur getLinkData().
+     *
+     * @param string $_type type de l'objet dessiné par le Core (eqLogic, cmd, scenario)
+     * @param int|string $_id ID de cet objet
+     * @return eqLogic[]
+     */
     public static function customUsedBy($_type, $_id) {
-        if ($_type == 'eqLogic') {
-            return array_merge(
-                eqLogic::searchConfiguration(array('#eqLogic' . $_id . '#', '"host_id":"' . $_id . '"')),
-                eqLogic::searchConfiguration(array('#eqLogic' . $_id . '#', '"SSHHostId":"' . $_id . '"')) # specific to the Monitoring Plugin
-            );
+        if ($_type != 'eqLogic' || !(eqLogic::byId($_id) instanceof sshmanager)) {
+            return array();
         }
-        if ($_type == 'scenario') {
-            log::add(__CLASS__, 'debug', '[UsedByScenario] Search for scenario using eqLogic: ' . $_id);
-            
-            $scenarios = scenarioExpression::searchExpression('#eqLogic' . $_id . '#', '#eqLogic' . $_id . '#', false);
-            log::add(__CLASS__, 'debug', '[UsedByScenario] Found scenarios: ' . json_encode($scenarios));
-            return $scenarios;
+        return self::eqLogicsUsingHost($_id);
+    }
+
+    /**
+     * Équipements des plugins clients qui utilisent l'hôte n° $_id : clé host_id ou SSHHostId (Monitoring) de leur
+     * configuration. Les références #eqLogic<ID># sont trouvées par le Core lui-même (eqLogic::getUsedBy()).
+     *
+     * @param int|string $_id
+     * @return eqLogic[]
+     */
+    private static function eqLogicsUsingHost($_id) {
+        return eqLogic::searchConfiguration(array('"host_id":"' . $_id . '"', '"SSHHostId":"' . $_id . '"'));
+    }
+
+    /**
+     * Où cet hôte est utilisé dans Jeedom, pour l'encart « Références » de sa page : ce que le Core trouve pour
+     * l'équipement et pour chacune de ses commandes (eqLogic::getUsedBy() et cmd::getUsedBy() : équipements,
+     * commandes, scénarios, résumés, interactions, vues, designs, et les plugins par customUsedBy()), sans doublon,
+     * sans l'hôte ni ses propres commandes. Le Core y interroge customUsedBy() de tous les plugins actifs : un objet
+     * dont la recherche échoue (plugin en erreur) est sauté, avec un avertissement, pour que l'encart montre le reste.
+     *
+     * @return array<string, array<int|string, object>> objets par type (eqLogic, cmd, scenario, object, interactDef,
+     *   view, plan, plan3d), rangés par ID
+     */
+    public function getHostUsage() {
+        $types = array('eqLogic', 'cmd', 'scenario', 'object', 'interactDef', 'view', 'plan', 'plan3d');
+        $usage = array_fill_keys($types, array());
+        $ownCmdIds = array();
+        $sources = array();
+        foreach (array_merge(array($this), $this->getCmd()) as $searched) {
+            if ($searched instanceof cmd) {
+                $ownCmdIds[] = $searched->getId();
+            }
+            try {
+                $sources[] = $searched->getUsedBy();
+            } catch (\Throwable $e) {
+                log::add(__CLASS__, 'warning', '[' . $this->getName() . '][UsedBy] Recherche impossible pour ' . $searched->getHumanName() . ' : ' . $e->getMessage());
+            }
         }
+        foreach ($sources as $usedBy) {
+            // Réponses des plugins (customUsedBy) : rangées selon leur classe ; un objet d'un autre type n'est pas affichable.
+            foreach ($usedBy['plugin'] ?? array() as $objects) {
+                foreach (is_array($objects) ? $objects : array() as $object) {
+                    foreach (array('eqLogic', 'cmd', 'scenario') as $type) {
+                        if ($object instanceof $type) {
+                            $usedBy[$type][] = $object;
+                            break;
+                        }
+                    }
+                }
+            }
+            foreach ($types as $type) {
+                foreach ($usedBy[$type] ?? array() as $object) {
+                    if (is_object($object)) {
+                        $usage[$type][$object->getId()] = $object;
+                    }
+                }
+            }
+        }
+        unset($usage['eqLogic'][$this->getId()]);
+        foreach ($ownCmdIds as $cmdId) {
+            unset($usage['cmd'][$cmdId]);
+        }
+        return $usage;
     }
 
     // Methods used by client plugins
