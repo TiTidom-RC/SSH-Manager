@@ -58,3 +58,7 @@ Règle commune à tous les plugins de l'auteur, notée avec son suivi dans `../D
 - `tests/Support/JeedomCore.php` : faux Core, limité à ce qu'utilise SSH Manager, en mémoire (le vrai Core exige une base de données). Chaque méthode imite celle du vrai Core citée en commentaire ; `log::add` garde les lignes pour les tests (`SshManagerTestCase::logMessages()`). Une méthode du Core ajoutée au plugin est ajoutée au faux Core.
 - `tests/Support/HostFactory.php` : hôtes de test (mot de passe, clé). `SshManagerTestCase` remet le faux Core à zéro avant chaque test et ferme les connexions après (cache statique de SSH Manager).
 - Code des tests : mêmes règles que le plugin (anglais et camelCase, commentaires en français, syntaxe PHP 8.2 au plus). Chaque nouvelle fonctionnalité ou correction vient avec ses tests.
+
+## JavaScript
+
+- Écouteurs posés sur un élément qui survit à la navigation (`document`, `document.body`, `window`, une fenêtre `jeeDialog`) : mécanisme du Core, avec une fonction nommée préfixée par l'identifiant du plugin, `document.body.unRegisterEvent('click', 'sshmanagerPageClick').registerEvent('click', function sshmanagerPageClick(event) { … })`. Le Core les retire au changement de page, et le retrait par nom évite les doublons quand le script est réexécuté. Jamais de garde `window._…Attached`, ni de fonction rangée sur `window`. Pont jQuery : espace de noms, `$('body').off('evt.sshmanagerBridge').on('evt.sshmanagerBridge', …)`.
