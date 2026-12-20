@@ -2,7 +2,7 @@
 # quel que soit le réglage core.autocrlf de la machine (Windows compris) : la cible est Debian
 * text=auto eol=lf
 
-# Fichiers de développement : présents dans le dépôt, absents de l'archive qu'installe Jeedom (zipball GitHub)
+# Fichiers de développement : présents dans le dépôt, absents de l'archive installée (zipball GitHub)
 /.github export-ignore
 /.vscode export-ignore
 /docs export-ignore

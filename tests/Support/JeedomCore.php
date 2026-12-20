@@ -22,6 +22,14 @@ final class JeedomCoreFake {
     public static array $config = [];
     /** @var list<array{log: string, level: string, message: string}> */
     public static array $logs = [];
+    /**
+     * Résultats de getUsedBy() du Core, par type d'objet (eqLogic, cmd) et par ID, hors réponses des plugins : un
+     * tableau par type d'objet trouvé (eqLogic, cmd, scenario, object, interactDef, view, plan, plan3d), ou une
+     * exception que getUsedBy() lèvera.
+     *
+     * @var array<string, array<int, array<string, array<object>>|\Throwable>>
+     */
+    public static array $usedBy = [];
     public static int $nextEqLogicId = 1;
     public static int $nextCmdId = 1;
 
@@ -31,8 +39,27 @@ final class JeedomCoreFake {
         self::$crons = [];
         self::$config = [];
         self::$logs = [];
+        self::$usedBy = [];
         self::$nextEqLogicId = 1;
         self::$nextCmdId = 1;
+    }
+
+    /**
+     * getUsedBy() des équipements et des commandes : résultats enregistrés pour l'objet, plus la réponse de
+     * customUsedBy() de SSH Manager, seul plugin chargé (le vrai Core interroge tous les plugins actifs).
+     *
+     * @return array<string, mixed>
+     */
+    public static function usedBy(string $type, int $id): array {
+        $usedBy = self::$usedBy[$type][$id] ?? [];
+        if ($usedBy instanceof \Throwable) {
+            throw $usedBy;
+        }
+        $usedBy['plugin'] = [];
+        if (method_exists('sshmanager', 'customUsedBy')) {
+            $usedBy['plugin']['sshmanager'] = sshmanager::customUsedBy($type, $id);
+        }
+        return $usedBy;
     }
 }
 
@@ -171,10 +198,31 @@ class eqLogic {
     }
 
     /**
-     * eqLogic::searchConfiguration : aucune recherche dans la configuration des autres plugins.
+     * eqLogic::searchConfiguration : équipements dont la configuration, en JSON, contient l'un des textes cherchés
+     * (le vrai Core : configuration LIKE '%texte%' OR …).
      */
     public static function searchConfiguration($_configuration, $_eqType_name = null) {
-        return [];
+        $result = [];
+        foreach (JeedomCoreFake::$eqLogics as $eqLogic) {
+            if ($_eqType_name !== null && $eqLogic->getEqType_name() !== $_eqType_name) {
+                continue;
+            }
+            $json = json_encode($eqLogic->getConfiguration(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            foreach ((array) $_configuration as $search) {
+                if (str_contains((string) $json, (string) $search)) {
+                    $result[] = $eqLogic;
+                    break;
+                }
+            }
+        }
+        return $result;
+    }
+
+    /**
+     * eqLogic::getUsedBy : voir JeedomCoreFake::usedBy().
+     */
+    public function getUsedBy($_array = false) {
+        return JeedomCoreFake::usedBy('eqLogic', (int) $this->id);
     }
 
     /**
@@ -358,6 +406,13 @@ class cmd {
      */
     public function getEqLogic() {
         return eqLogic::byId($this->eqLogic_id);
+    }
+
+    /**
+     * cmd::getUsedBy : voir JeedomCoreFake::usedBy().
+     */
+    public function getUsedBy($_array = false) {
+        return JeedomCoreFake::usedBy('cmd', (int) $this->id);
     }
 
     /**
@@ -559,11 +614,18 @@ class system {
     }
 }
 
-class scenarioExpression {
-    /**
-     * scenarioExpression::searchExpression : aucun scénario.
-     */
-    public static function searchExpression($_expression, $_options = null, $_and = true) {
-        return [];
+/**
+ * scenario : seulement l'ID, pour les résultats de getUsedBy().
+ */
+class scenario {
+    protected $id = '';
+
+    public function getId() {
+        return $this->id;
+    }
+
+    public function setId($_id) {
+        $this->id = $_id;
+        return $this;
     }
 }

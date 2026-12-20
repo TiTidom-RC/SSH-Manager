@@ -115,42 +115,61 @@ try {
         ajax::success($commands);
     }
 
+    // Encart « Références » de la page d'un hôte : où l'hôte ou l'une de ses commandes est utilisé dans Jeedom, un groupe
+    // par type d'objet (boutons et couleurs de la fenêtre « Utilisé par » d'une commande du Core).
     if (init('action') == 'getUsedBy') {
-        $return = '';
         $eqLogic = eqLogic::byId(init('eqLogic_id'));
         if (!($eqLogic instanceof sshmanager)) {
             throw new Exception(__('Equipement SSH introuvable', __FILE__));
         }
-        $usedByEqlogics = sshmanager::customUsedBy('eqLogic', init('eqLogic_id'));
-        foreach ($usedByEqlogics as $usedByEqLogic) {
-            $plugin = plugin::byId($usedByEqLogic->getEqType_name());
-            $return .= '<a class="btn btn-xs btn-info"><img class="img-responsive" style="width:15px;display:inline-block;" src="' . $plugin->getPathImgIcon() . '" /> ' . $plugin->getName(). ' </a>';
-            if ($usedByEqLogic->getIsEnable() != 1) {
-                log::add('sshmanager', 'debug', '[' . $eqLogic->getName() . '][UsedByEqLogic] Equipment ' . $usedByEqLogic->getHumanName(false) . ' uses this host and is disabled');
-                $return .= ' - <a href="' . $usedByEqLogic->getLinkToConfiguration() . '" class="btn btn-xs btn-secondary">' . $usedByEqLogic->getHumanName(true) . '</a><br/>';
-            } else {
-                log::add('sshmanager', 'debug', '[' . $eqLogic->getName() . '][UsedByEqLogic] Equipment ' . $usedByEqLogic->getHumanName(false) . ' uses this host and is enabled');
-                $return .= ' - <a href="' . $usedByEqLogic->getLinkToConfiguration() . '" class="btn btn-xs btn-info">' . $usedByEqLogic->getHumanName(true) . '</a><br/>';
+        $usage = $eqLogic->getHostUsage();
+        $button = fn(string $href, string $class, string $label): string => '<a href="' . $href . '" class="btn btn-xs ' . $class . '">' . $label . '</a>';
+        $groups = [];
+
+        foreach ($usage['eqLogic'] as $usedBy) {
+            $line = '';
+            try {
+                $plugin = plugin::byId($usedBy->getEqType_name());
+                $line = '<a class="btn btn-xs btn-info"><img class="img-responsive" style="width:15px;display:inline-block;" src="' . $plugin->getPathImgIcon() . '" /> ' . $plugin->getName() . ' </a> - ';
+            } catch (Exception $e) {
+                // Plugin introuvable (désinstallé) : l'équipement est affiché sans son icône.
             }
+            $groups[__('Equipement(s)', __FILE__)][] = $line . $button($usedBy->getLinkToConfiguration(), $usedBy->getIsEnable() == 1 ? 'btn-info' : 'btn-secondary', $usedBy->getHumanName(true));
         }
-        $usedByScenarios = sshmanager::customUsedBy('scenario', init('eqLogic_id'));
-        if (count($usedByScenarios) == 0) {
-            log::add('sshmanager', 'debug', '[' . $eqLogic->getName() . '][UsedByScenario] Equipment ' . $eqLogic->getHumanName(false) . ' is not used by any scenario');
-            ajax::success($return);
-        } else {
-            log::add('sshmanager', 'debug', '[' . $eqLogic->getName() . '][UsedByScenario] Equipment ' . $eqLogic->getHumanName(false) . ' is used by: ' . json_encode($usedByScenarios));
+        foreach ($usage['cmd'] as $usedBy) {
+            $cmdEqLogic = $usedBy->getEqLogic();
+            $groups[__('Commande(s)', __FILE__)][] = $button(is_object($cmdEqLogic) ? $cmdEqLogic->getLinkToConfiguration() : '#', 'btn-primary', $usedBy->getHumanName());
         }
-        foreach ($usedByScenarios as $usedByScenario) {
-            $scenario = $usedByScenario->getSubElement()->getElement()->getScenario();
-            if ($scenario->getIsActive() != 1) {
-                log::add('sshmanager', 'debug', '[' . $eqLogic->getName() . '][UsedByScenario] Expression ' . $usedByScenario->getHumanName(false) . ' uses this host, scenario disabled');
-                $return .= '<a href="' . $scenario->getLinkToConfiguration() . '&search=' . urlencode($eqLogic->getHumanName()) . '" class="btn btn-xs btn-info">' . $scenario->getHumanName(true) . '</a><br/>';
-            } else {
-                log::add('sshmanager', 'debug', '[' . $eqLogic->getName() . '][UsedByScenario] Expression ' . $usedByScenario->getHumanName(false) . ' uses this host, scenario enabled');
-                $return .= '<a href="' . $scenario->getLinkToConfiguration() . '&search=' . urlencode($eqLogic->getHumanName()) . '" class="btn btn-xs btn-primary">' . $scenario->getHumanName(true) . '</a><br/>';
-            }
+        foreach ($usage['scenario'] as $usedBy) {
+            $groups[__('Scénario(s)', __FILE__)][] = $button($usedBy->getLinkToConfiguration() . '&search=' . urlencode($eqLogic->getHumanName()), $usedBy->getIsActive() == 1 ? 'btn-primary' : 'btn-info', $usedBy->getHumanName());
         }
-        ajax::success($return);
+        foreach ($usage['object'] as $usedBy) {
+            $groups[__('Résumé(s)', __FILE__)][] = $button('index.php?v=d&p=object&id=' . $usedBy->getId(), 'btn-primary', $usedBy->getHumanName(false, true));
+        }
+        foreach ($usage['interactDef'] as $usedBy) {
+            $groups[__('Interaction(s)', __FILE__)][] = $button($usedBy->getLinkToConfiguration(), 'btn-primary', $usedBy->getHumanName());
+        }
+        foreach ($usage['view'] as $usedBy) {
+            $groups[__('Vue(s)', __FILE__)][] = $button('index.php?v=d&p=view&view_id=' . $usedBy->getId(), 'btn-primary', $usedBy->getName());
+        }
+        foreach ($usage['plan'] as $usedBy) {
+            $groups[__('Design(s)', __FILE__)][] = $button('index.php?v=d&p=plan&plan_id=' . $usedBy->getId(), 'btn-primary', $usedBy->getName());
+        }
+        foreach ($usage['plan3d'] as $usedBy) {
+            $groups[__('Design(s) 3D', __FILE__)][] = $button('index.php?v=d&p=plan3d&plan3d_id=' . $usedBy->getId(), 'btn-primary', $usedBy->getName());
+        }
+
+        $counts = [];
+        foreach ($usage as $type => $objects) {
+            $counts[] = $type . ' ' . count($objects);
+        }
+        log::add('sshmanager', 'debug', '[' . $eqLogic->getName() . '][UsedBy] References found: ' . implode(', ', $counts));
+
+        $return = '';
+        foreach ($groups as $label => $lines) {
+            $return .= '<div><strong>' . $label . '</strong><br/>' . implode('<br/>', $lines) . '</div>';
+        }
+        ajax::success($return !== '' ? $return : '<i>' . __('Aucune', __FILE__) . '</i>');
     }
 
     throw new Exception(sprintf(__('Aucune méthode correspondante à : %s', __FILE__), init('action')));
