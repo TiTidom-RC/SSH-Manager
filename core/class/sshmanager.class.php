@@ -28,6 +28,8 @@ use phpseclib4\Exception\NoKeyLoadedException;
 use phpseclib4\Exception\NoSupportedAlgorithmsException;
 use phpseclib4\Exception\PasswordNeededException;
 use phpseclib4\Exception\SSHChannelExitSignalException;
+use phpseclib4\Exception\ServiceUnavailableException;
+use phpseclib4\Exception\TimeoutException;
 use phpseclib4\Net\SFTP;
 use phpseclib4\Net\SSH2;
 use phpseclib4\Net\SSH2\MessageType;
@@ -603,6 +605,34 @@ class sshmanager extends eqLogic {
      *   l'utilisateur voit déjà le résultat ; une configuration incomplète reste en warning
      * @throws sshmanager_exception
      */
+    /**
+     * Connexion TCP vers l'hôte, ouverte par SSH Manager (phpseclib accepte une connexion fournie) pour y activer
+     * TCP_NODELAY : sans elle, chaque échange de petits paquets (ouverture d'un canal, commande, fermeture) attend
+     * l'accusé de réception retardé du serveur (algorithme de Nagle), soit environ 50 ms par commande au lieu de 5 à
+     * 15 ms. Même délai et mêmes erreurs que la connexion ouverte par phpseclib (fsockopen) : l'échange
+     * d'identification dispose de ce qui reste des CONNECT_TIMEOUT secondes.
+     *
+     * @return array{0: resource, 1: int} connexion, et délai (s) laissé à l'échange d'identification
+     * @throws ServiceUnavailableException connexion impossible (hôte inconnu, port fermé, hôte injoignable)
+     * @throws TimeoutException délai écoulé
+     */
+    private static function openSocket(string $host, int $port): array {
+        // Adresse IPv6 : entre crochets dans l'adresse du flux
+        $address = str_contains($host, ':') && !str_starts_with($host, '[') ? "[{$host}]" : $host;
+        $context = stream_context_create(['socket' => ['tcp_nodelay' => true]]);
+        $start = microtime(true);
+        $socket = @stream_socket_client("tcp://{$address}:{$port}", $errno, $errstr, self::CONNECT_TIMEOUT, STREAM_CLIENT_CONNECT, $context);
+        if ($socket === false) {
+            throw new ServiceUnavailableException(rtrim("Cannot connect to {$host}:{$port}. Error {$errno}. {$errstr}"));
+        }
+        $remaining = self::CONNECT_TIMEOUT - (microtime(true) - $start);
+        if ($remaining <= 0) {
+            fclose($socket);
+            throw new TimeoutException('Connection timed out whilst attempting to open socket connection');
+        }
+        return [$socket, (int) ceil($remaining)];
+    }
+
     private function openClient(bool $sftp, string $failureLevel = 'error'): SSH2 {
         [$host, $port, $commandTimeout] = $this->getConnectionData();
         [$username, $credential] = $this->getAuthenticationData($failureLevel);
@@ -612,7 +642,8 @@ class sshmanager extends eqLogic {
 
         $client = null;
         try {
-            $client = $sftp ? new SFTP($host, $port, self::CONNECT_TIMEOUT) : new sshmanager_sshClient($host, $port, self::CONNECT_TIMEOUT);
+            [$socket, $handshakeTimeout] = self::openSocket($host, $port);
+            $client = $sftp ? new SFTP($socket, $port, $handshakeTimeout) : new sshmanager_sshClient($socket, $port, $handshakeTimeout);
             // Avant l'authentification : ni mot de passe, ni clé, ni commande ne partent vers un serveur dont la clé a changé.
             $this->checkHostKey($client, $host, $port, $failureLevel);
             $authenticated = $client->login($username, $credential);

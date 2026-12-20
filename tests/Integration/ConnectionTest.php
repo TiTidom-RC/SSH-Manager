@@ -53,6 +53,17 @@ final class ConnectionTest extends SshManagerTestCase {
         $this->assertCount(1, $this->logMessagesContaining('Original exception: phpseclib4\\Exception\\', 'sshmanager', 'debug'));
     }
 
+    public function testConnectionsUseTcpNoDelay(): void {
+        $host = HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_PASS'), SshTestEnv::get('SSH_TEST_PASSWORD_PASS'));
+        $getClient = new \ReflectionMethod(\sshmanager::class, 'getClient');
+        $fsock = new \ReflectionProperty(\phpseclib4\Net\SSH2::class, 'fsock');
+
+        foreach (['SSH' => false, 'SFTP' => true] as $protocol => $sftp) {
+            $socket = socket_import_stream($fsock->getValue($getClient->invoke($host, $sftp)));
+            $this->assertNotSame(0, socket_get_option($socket, SOL_TCP, TCP_NODELAY), $protocol . ' : TCP_NODELAY attendu');
+        }
+    }
+
     public function testConnectionIsReusedBetweenCalls(): void {
         $host = HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_PASS'), SshTestEnv::get('SSH_TEST_PASSWORD_PASS'));
 
