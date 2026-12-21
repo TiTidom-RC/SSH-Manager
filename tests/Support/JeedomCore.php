@@ -391,7 +391,13 @@ class cmd {
     protected $type = '';
     protected $subType = '';
     protected $isVisible = 1;
+    protected $isHistorized = 0;
+    protected $unite = '';
+    protected $order = 0;
+    protected $value = '';
     protected $configuration = [];
+    protected $display = [];
+    protected $template = [];
     /** Dernière valeur reçue par checkAndUpdateCmd (propre au faux Core). */
     protected $lastValue = null;
 
@@ -514,6 +520,86 @@ class cmd {
     public function setConfiguration($_key, $_value) {
         $this->configuration = utils::setJsonAttr($this->configuration, $_key, $_value);
         return $this;
+    }
+
+    public function getIsHistorized() {
+        return $this->isHistorized;
+    }
+
+    public function setIsHistorized($_isHistorized) {
+        $this->isHistorized = $_isHistorized;
+        return $this;
+    }
+
+    public function getUnite() {
+        return $this->unite;
+    }
+
+    public function setUnite($_unite) {
+        $this->unite = $_unite;
+        return $this;
+    }
+
+    public function getOrder() {
+        return $this->order;
+    }
+
+    public function setOrder($order) {
+        $this->order = $order;
+        return $this;
+    }
+
+    /**
+     * cmd::getValue : ID de la commande info liée (commande action).
+     */
+    public function getValue() {
+        return $this->value;
+    }
+
+    public function setValue($_value) {
+        $this->value = $_value;
+        return $this;
+    }
+
+    /**
+     * cmd::getDisplay : utils::getJsonAttr.
+     */
+    public function getDisplay($_key = '', $_default = '') {
+        return utils::getJsonAttr($this->display, $_key, $_default);
+    }
+
+    /**
+     * cmd::setDisplay : utils::setJsonAttr.
+     */
+    public function setDisplay($_key, $_value) {
+        $this->display = utils::setJsonAttr($this->display, $_key, $_value);
+        return $this;
+    }
+
+    /**
+     * cmd::getTemplate : utils::getJsonAttr.
+     */
+    public function getTemplate($_key = '', $_default = '') {
+        return utils::getJsonAttr($this->template, $_key, $_default);
+    }
+
+    /**
+     * cmd::setTemplate : « core:: » ajouté au modèle du dashboard ou du mobile qui n'a pas de préfixe, puis
+     * utils::setJsonAttr.
+     */
+    public function setTemplate($_key, $_value) {
+        if (($_key == 'dashboard' || $_key == 'mobile') && strpos($_value, '::') === false) {
+            $_value = 'core::' . $_value;
+        }
+        $this->template = utils::setJsonAttr($this->template, $_key, $_value);
+        return $this;
+    }
+
+    /**
+     * cmd::execCmd d'une commande info : sa dernière valeur (checkAndUpdateCmd), chaîne vide si elle n'en a pas.
+     */
+    public function execCmd($_options = null, $_sendNodeJsEvent = false, $_quote = false) {
+        return $this->lastValue ?? '';
     }
 
     public function getLastValue() {
