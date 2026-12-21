@@ -45,6 +45,7 @@ final class JeedomCoreFake {
         self::$asyncCalls = [];
         self::$nextEqLogicId = 1;
         self::$nextCmdId = 1;
+        update::reset();
     }
 
     /**
@@ -693,18 +694,97 @@ class cron {
 
 class update {
     /**
-     * update::byLogicalId : une installation depuis GitHub, version de test.
+     * Entrées du centre de mises à jour, par identifiant logique (tests de l'installation d'un plugin par un autre) ;
+     * null : chaque plugin a une entrée GitHub de version « tests » (installation de développement).
+     *
+     * @var array<string, update>|null
+     */
+    public static ?array $entries = null;
+    /** @var (callable(update): void)|null doUpdate() : téléchargement simulé (écrit les fichiers, ou lève une exception) */
+    public static $onDoUpdate = null;
+    /** @var list<string> identifiants logiques des entrées retirées par deleteObjet() */
+    public static array $deleted = [];
+
+    private string $logicalId = '';
+    private string $type = '';
+    private string $source = 'github';
+    /** @var array<string, mixed> */
+    private array $configuration = ['version' => 'tests'];
+
+    public static function reset(): void {
+        self::$entries = null;
+        self::$onDoUpdate = null;
+        self::$deleted = [];
+    }
+
+    /**
+     * update::byLogicalId : l'entrée du plugin, null s'il n'en a pas.
      */
     public static function byLogicalId($_logicalId) {
-        return new self();
+        if (self::$entries === null) {
+            return new self();
+        }
+        return self::$entries[$_logicalId] ?? null;
     }
 
     public function getConfiguration($_key = '', $_default = '') {
-        return $_key === 'version' ? 'tests' : $_default;
+        return $this->configuration[$_key] ?? $_default;
+    }
+
+    public function setConfiguration($_key, $_value) {
+        $this->configuration[$_key] = $_value;
+        return $this;
     }
 
     public function getSource() {
-        return 'github';
+        return $this->source;
+    }
+
+    public function setSource($_source) {
+        $this->source = $_source;
+        return $this;
+    }
+
+    public function getLogicalId() {
+        return $this->logicalId;
+    }
+
+    public function setLogicalId($_logicalId) {
+        $this->logicalId = $_logicalId;
+        return $this;
+    }
+
+    public function getType() {
+        return $this->type;
+    }
+
+    public function setType($_type) {
+        $this->type = $_type;
+        return $this;
+    }
+
+    public function save() {
+        if (self::$entries !== null) {
+            self::$entries[$this->logicalId] = $this;
+        }
+        return $this;
+    }
+
+    /**
+     * update::doUpdate : téléchargement et installation (simulés par $onDoUpdate).
+     */
+    public function doUpdate() {
+        if (self::$onDoUpdate !== null) {
+            (self::$onDoUpdate)($this);
+        }
+    }
+
+    /**
+     * update::deleteObjet : entrée et fichiers du plugin retirés.
+     */
+    public function deleteObjet() {
+        self::$deleted[] = $this->logicalId;
+        unset(self::$entries[$this->logicalId]);
     }
 }
 
