@@ -38,9 +38,9 @@
             'dev_requirement' => false,
         ),
         'phpseclib/phpseclib' => array(
-            'pretty_version' => '3.0.57',
-            'version' => '3.0.57.0',
-            'reference' => 'd17e0ddaeaf6f22f7e007cbb437d78792fe2a0e4',
+            'pretty_version' => '3.0.60',
+            'version' => '3.0.60.0',
+            'reference' => '569e9eb99acf2dc7240bfbabdae237ea8e60d5b5',
             'type' => 'library',
             'install_path' => __DIR__ . '/../phpseclib/phpseclib',
             'aliases' => array(),
