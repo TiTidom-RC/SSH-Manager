@@ -230,6 +230,7 @@ class ComposerStaticInit6049d336eb96dd0036545c09e1e45c2a
         'phpseclib4\\Exception\\BaseException' => __DIR__ . '/..' . '/phpseclib/phpseclib/phpseclib/Exception/BaseException.php',
         'phpseclib4\\Exception\\CharacterConversionException' => __DIR__ . '/..' . '/phpseclib/phpseclib/phpseclib/Exception/CharacterConversionException.php',
         'phpseclib4\\Exception\\ConnectionClosedException' => __DIR__ . '/..' . '/phpseclib/phpseclib/phpseclib/Exception/ConnectionClosedException.php',
+        'phpseclib4\\Exception\\DivisionByZeroException' => __DIR__ . '/..' . '/phpseclib/phpseclib/phpseclib/Exception/DivisionByZeroException.php',
         'phpseclib4\\Exception\\EOCException' => __DIR__ . '/..' . '/phpseclib/phpseclib/phpseclib/Exception/EOCException.php',
         'phpseclib4\\Exception\\EncodedDataUnavailableException' => __DIR__ . '/..' . '/phpseclib/phpseclib/phpseclib/Exception/EncodedDataUnavailableException.php',
         'phpseclib4\\Exception\\ExcessivelyDeepDataException' => __DIR__ . '/..' . '/phpseclib/phpseclib/phpseclib/Exception/ExcessivelyDeepDataException.php',

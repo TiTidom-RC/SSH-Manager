@@ -44,6 +44,10 @@ Règle commune à tous les plugins de l'auteur, notée avec son suivi dans `../D
 - La CI (`checkPHPCompat.yml`, PR vers `beta`) analyse `core/`, `desktop/` et `plugin_info/` avec PHPStan niveau 0 en PHP 8.2 et 8.4.
 - Le poste de dev tourne en PHP 8.4 (dans WSL, Debian 13), la version la plus haute, pour faire apparaître les régressions et les `Deprecated` (installation : `../Documentation/_docs/dev-environment-wsl.md`).
 
+## Dépendances (Composer)
+
+- `vendor/` est dans le dépôt (le plugin est installé sans Composer). Mise à jour d'une dépendance, depuis la racine du dépôt dans la Debian WSL : toujours avec `-W` (`--with-all-dependencies`), pour que ses propres dépendances suivent si une future version l'exige : `composer update phpseclib/phpseclib -W`. Puis la suite de tests complète.
+
 ## Tests
 
 - PHPUnit 13, installé globalement par Composer dans la Debian WSL (`../Documentation/_docs/composer-wsl.md`, § 6). Lancement depuis PowerShell, à la racine du dépôt (WSL reprend le dossier courant) :

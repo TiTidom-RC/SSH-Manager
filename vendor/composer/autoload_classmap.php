@@ -195,6 +195,7 @@ return array(
     'phpseclib4\\Exception\\BaseException' => $vendorDir . '/phpseclib/phpseclib/phpseclib/Exception/BaseException.php',
     'phpseclib4\\Exception\\CharacterConversionException' => $vendorDir . '/phpseclib/phpseclib/phpseclib/Exception/CharacterConversionException.php',
     'phpseclib4\\Exception\\ConnectionClosedException' => $vendorDir . '/phpseclib/phpseclib/phpseclib/Exception/ConnectionClosedException.php',
+    'phpseclib4\\Exception\\DivisionByZeroException' => $vendorDir . '/phpseclib/phpseclib/phpseclib/Exception/DivisionByZeroException.php',
     'phpseclib4\\Exception\\EOCException' => $vendorDir . '/phpseclib/phpseclib/phpseclib/Exception/EOCException.php',
     'phpseclib4\\Exception\\EncodedDataUnavailableException' => $vendorDir . '/phpseclib/phpseclib/phpseclib/Exception/EncodedDataUnavailableException.php',
     'phpseclib4\\Exception\\ExcessivelyDeepDataException' => $vendorDir . '/phpseclib/phpseclib/phpseclib/Exception/ExcessivelyDeepDataException.php',

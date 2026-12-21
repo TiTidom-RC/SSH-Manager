@@ -537,12 +537,7 @@ class sshmanager extends eqLogic {
                 } catch (PasswordNeededException $e) {
                     throw $this->loggedException(sshmanager_authenticationException::class, $failureLevel, 'SSH key is encrypted: passphrase not configured', previous: $e);
                 } catch (NoKeyLoadedException $e) {
-                    // phpseclib 4.0.4 ne lit pas une clé PuTTY ed25519 chiffrée, même avec la bonne phrase de passe :
-                    // conseil de l'export OpenSSH plutôt que « phrase fausse ».
-                    $message = self::isEncryptedPuttyEd25519Key($sshKey)
-                        ? 'Encrypted PuTTY ed25519 key not supported yet: export it in OpenSSH format (PuTTYgen, Conversions menu)'
-                        : 'Unreadable SSH key: unsupported format or wrong passphrase';
-                    throw $this->loggedException(sshmanager_authenticationException::class, $failureLevel, $message, previous: $e);
+                    throw $this->loggedException(sshmanager_authenticationException::class, $failureLevel, 'Unreadable SSH key: unsupported format or wrong passphrase', previous: $e);
                 }
                 if (!($key instanceof PrivateKey)) {
                     throw $this->loggedException(sshmanager_authenticationException::class, $failureLevel, 'Configured SSH key is not a private key');
@@ -552,14 +547,6 @@ class sshmanager extends eqLogic {
             default:
                 throw $this->loggedException(sshmanager_configurationException::class, 'warning', sprintf('Unsupported authentication method: %s', $authMethod));
         }
-    }
-
-    /**
-     * Clé PuTTY (.ppk) ed25519 protégée par une phrase de passe.
-     */
-    private static function isEncryptedPuttyEd25519Key(string $sshKey): bool {
-        return preg_match('/^\s*PuTTY-User-Key-File-\d+: ssh-ed25519\s*$/m', $sshKey) === 1
-            && preg_match('/^Encryption: (?!none\s*$)/m', $sshKey) === 1;
     }
 
     /** @var array<int, SSH2> connexions SSH ouvertes, par ID d'hôte */
