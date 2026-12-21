@@ -4,14 +4,13 @@ parameters:
     level: 6
     reportUnmatchedIgnoredErrors: true
     ignoreErrors:
-        # Fonctions appelées par Jeedom (méthodes héritées d'eqLogic et cmd, crons, postConfig_*, install.php) :
-        # leur signature est celle qu'attend le Core, aucun type n'y est ajouté
+        # save() redéfinit eqLogic::save(), déclarée sans type par le Core : sa signature reste celle du Core
         -
             identifier: missingType.return
-            message: '#^(Method sshmanager(Cmd|_draftHost)?::(decrypt|encrypt|getConfigForCommunity|preInsert|postSave|preSave|preRemove|save|cronCmd|cronEqLogic)\(\)|Function sshmanager_(install|update|remove)\(\)) has no return type specified\.$#'
+            message: '#^Method sshmanager_draftHost::save\(\) has no return type specified\.$#'
         -
             identifier: missingType.parameter
-            message: '#^Method sshmanager(_draftHost)?::(postConfig_[A-Za-z]+|cronCmd|cronEqLogic|save)\(\) has parameter \$_(value|options|direct) with no type specified\.$#'
+            message: '#^Method sshmanager_draftHost::save\(\) has parameter \$_direct with no type specified\.$#'
         # Commentaires de type du Core inexacts : cron::byClassAndFunction() accepte un tableau d'options (il le passe
         # à json_encode) et renvoie un objet ou rien (d'où le test is_object), cmd::getLogicalId() et setLogicalId()
         # manipulent une chaîne, cmd::execute() renvoie la valeur de la commande

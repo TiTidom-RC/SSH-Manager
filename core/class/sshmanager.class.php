@@ -75,14 +75,14 @@ class sshmanager extends eqLogic {
         'AUTH_METHOD_SSH_KEY' => self::AUTH_METHOD_SSH_KEY,
     ];
 
-    public function decrypt() {
+    public function decrypt(): void {
         $this->setConfiguration(self::CONFIG_USERNAME, utils::decrypt($this->getConfiguration(self::CONFIG_USERNAME)));
         $this->setConfiguration(self::CONFIG_PASSWORD, utils::decrypt($this->getConfiguration(self::CONFIG_PASSWORD)));
         $this->setConfiguration(self::CONFIG_SSH_KEY, utils::decrypt($this->getConfiguration(self::CONFIG_SSH_KEY)));
         $this->setConfiguration(self::CONFIG_SSH_PASSPHRASE, utils::decrypt($this->getConfiguration(self::CONFIG_SSH_PASSPHRASE)));
     }
 
-    public function encrypt() {
+    public function encrypt(): void {
         $this->setConfiguration(self::CONFIG_USERNAME, utils::encrypt($this->getConfiguration(self::CONFIG_USERNAME)));
         $this->setConfiguration(self::CONFIG_PASSWORD, utils::encrypt($this->getConfiguration(self::CONFIG_PASSWORD)));
         $this->setConfiguration(self::CONFIG_SSH_KEY, utils::encrypt($this->getConfiguration(self::CONFIG_SSH_KEY)));
@@ -94,19 +94,19 @@ class sshmanager extends eqLogic {
      * valeur a changé (config::save) ; chaque changement est écrit dans le log, pour le diagnostic.
      */
 
-    public static function postConfig_refreshOnSave($_value): void {
+    public static function postConfig_refreshOnSave(mixed $_value): void {
         log::add(__CLASS__, 'info', '[CONFIG] Refresh on save: ' . ($_value == '1' ? 'enabled' : 'disabled'));
     }
 
-    public static function postConfig_disableUpdateMsg($_value): void {
+    public static function postConfig_disableUpdateMsg(mixed $_value): void {
         log::add(__CLASS__, 'info', '[CONFIG] Update messages: ' . ($_value == '1' ? 'disabled' : 'enabled'));
     }
 
-    public static function postConfig_strictHostKey($_value): void {
+    public static function postConfig_strictHostKey(mixed $_value): void {
         log::add(__CLASS__, 'info', '[CONFIG] Strict host key checking: ' . ($_value == '1' ? 'enabled' : 'disabled'));
     }
 
-    public static function postConfig_sshDebug($_value): void {
+    public static function postConfig_sshDebug(mixed $_value): void {
         // Niveau fixé pour la durée d'un processus, à sa première connexion : il vaut pour les connexions suivantes.
         log::add(__CLASS__, 'info', '[CONFIG] SSH debug: ' . $_value . ' (applied to new connections)');
     }
@@ -141,7 +141,7 @@ class sshmanager extends eqLogic {
         return $pluginVersion;
     }
 
-    public static function getConfigForCommunity() {
+    public static function getConfigForCommunity(): string {
         $CommunityInfo = "```\n";
         $CommunityInfo = $CommunityInfo . 'Debian : ' . system::getOsVersion() . "\n";
         $CommunityInfo = $CommunityInfo . 'PluginVersion : ' . config::byKey('pluginVersion', 'sshmanager') . "\n";
@@ -160,7 +160,7 @@ class sshmanager extends eqLogic {
      * @param int|string $_id ID de cet objet
      * @return eqLogic[]
      */
-    public static function customUsedBy($_type, $_id): array {
+    public static function customUsedBy(mixed $_type, mixed $_id): array {
         if ($_type !== 'eqLogic' || !(eqLogic::byId($_id) instanceof sshmanager)) {
             return [];
         }
@@ -1225,13 +1225,13 @@ class sshmanager extends eqLogic {
         return $exception;
     }
 
-    public function preInsert() {
+    public function preInsert(): void {
         if ($this->getConfiguration(self::CONFIG_AUTH_METHOD) == '') {
             $this->setConfiguration(self::CONFIG_AUTH_METHOD, self::DEFAULT_AUTH_METHOD);
         }
     }
 
-    public function postSave() {
+    public function postSave(): void {
         $refresh = $this->getCmd(null, 'refresh');
         if (!is_object($refresh)) {
             $refresh = new sshmanagerCmd();
@@ -1377,7 +1377,10 @@ class sshmanager extends eqLogic {
         return $failures;
     }
 
-    public static function cronCmd($_options) {
+    /**
+     * @param array{cmd_id: int} $_options options du cron, posées par sshmanagerCmd::postSave()
+     */
+    public static function cronCmd(mixed $_options): void {
         $cmd = cmd::byId($_options['cmd_id']);
         if (is_object($cmd)) {
             try {
@@ -1397,7 +1400,10 @@ class sshmanager extends eqLogic {
         }
     }
 
-    public static function cronEqLogic($_options) {
+    /**
+     * @param array{SSHManager_Id: int} $_options options du cron, posées par sshmanager::postSave()
+     */
+    public static function cronEqLogic(mixed $_options): void {
         $eqLogic = eqLogic::byId($_options['SSHManager_Id']);
         if (is_object($eqLogic)) {
             try {
@@ -1412,7 +1418,7 @@ class sshmanager extends eqLogic {
         }
     }
 
-    public function preRemove() {
+    public function preRemove(): void {
         // Close SSH and SFTP connections before removing the equipment
         $this->internalCloseConnection();
         config::remove('hostKey::' . $this->getId(), __CLASS__);
@@ -1754,7 +1760,7 @@ class sshmanagerCmd extends cmd {
             : sprintf(__("La commande SSH a échoué : code de retour %d (sortie d'erreur : %s)", __FILE__), $result->exitStatus, $stderr);
     }
 
-    public function preSave() {
+    public function preSave(): void {
         //TODO : delete this function once migration is done
         if ($this->getConfiguration('ssh-commands') != '') {
             $this->setConfiguration('ssh-command', $this->getConfiguration('ssh-commands'));
@@ -1762,7 +1768,7 @@ class sshmanagerCmd extends cmd {
         }
     }
 
-    public function postSave() {
+    public function postSave(): void {
         if ($this->getConfiguration('cmdType') == 'refresh') {
             if (trim($this->getConfiguration('cmdCronRefresh')) != '') {
                 log::add($this->getEqLogic()::class, 'debug', '[' . $this->getEqLogic()->getName() . '][' . $this->getName() . '] Command cron: ' . $this->getConfiguration('cmdCronRefresh'));
@@ -1817,7 +1823,7 @@ class sshmanagerCmd extends cmd {
         
     }
 
-    public function preRemove() {
+    public function preRemove(): void {
         $cron = cron::byClassAndFunction($this->getEqLogic()::class, 'cronCmd', ['cmd_id' => (int) $this->getId()]);
         if (is_object($cron)) {
             $cron->remove();

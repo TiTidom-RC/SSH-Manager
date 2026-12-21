@@ -36,7 +36,7 @@ function sshmanager_initDefaultConfig(): void {
     }
 }
 
-function sshmanager_install() {
+function sshmanager_install(): void {
     // Get Plugin Version from plugin_info/info.json
     $pluginVersion = sshmanager::getPluginVersion();
     config::save('pluginVersion', $pluginVersion, 'sshmanager');
@@ -51,7 +51,7 @@ function sshmanager_install() {
     sshmanager_initDefaultConfig();
 }
 
-function sshmanager_update() {
+function sshmanager_update(): void {
     // Get Plugin Version from plugin_info/info.json
     $pluginVersion = sshmanager::getPluginVersion();
     config::save('pluginVersion', $pluginVersion, 'sshmanager');
@@ -121,7 +121,7 @@ function sshmanager_update() {
     }
 }
 
-function sshmanager_remove() {
+function sshmanager_remove(): void {
     // Close all active SSH and SFTP connections
     try {
         sshmanager::closeAllConnections();
