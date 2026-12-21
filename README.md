@@ -12,9 +12,16 @@ This documentation describes SSH Manager **2.0** (version 2 of the public method
 
 ### Installation
 
-Your plugin must depend on **SSH Manager** plugin. Here's how to set it up:
+Choose how your plugin uses SSH Manager:
 
-#### Step 1: Automatic installation via packages.json
+- **Required**: your plugin cannot work without it (every equipment runs SSH commands). Declare it as a dependency: see [Required: dependency of your plugin](#required-dependency-of-your-plugin).
+- **Optional**: only some equipments need it (for example remote equipments, while local ones work without it). Do not impose it on every user: check it before each use, and let the user install it from the configuration of your plugin. See [Optional: installation from your plugin configuration](#optional-installation-from-your-plugin-configuration). The plugins Monitoring and NUT Free work this way.
+
+In both cases, check `sshmanager::VERSION` before calling SSH Manager (see [Contract version](#contract-version)): SSH Manager 1.x does not define it.
+
+#### Required: dependency of your plugin
+
+##### Step 1: Automatic installation via packages.json
 
 Create a `packages.json` file in your plugin's root directory with the following content:
 
@@ -28,14 +35,16 @@ Create a `packages.json` file in your plugin's root directory with the following
 
 This will automatically install **SSH Manager** when your plugin dependencies are installed.
 
-#### Step 2: Check SSH Manager availability and version
+Jeedom installs a plugin listed in `packages.json` only if it is absent, from the stable channel of the Market. An SSH Manager 1.x already installed is not updated: the dependencies of your plugin stay `nok` until the user updates SSH Manager from the update center. Say so in the documentation and the changelog of your plugin.
+
+##### Step 2: Check SSH Manager availability and version
 
 In your plugin's main class file, check that SSH Manager is installed and provides version 2 of its public methods:
 
 ```PHP
-// In your plugin's main class file (e.g., yourplugin.class.php)
+// In your plugin's main class file (e.g., myclientplugin.class.php)
 
-public static function dependancy_info() {
+public static function dependancy_info(): array {
     $return = array();
     $return['state'] = 'ok';
 
@@ -57,6 +66,438 @@ And in your `plugin_info/info.json`, set:
 ```
 
 This ensures Jeedom will check for dependencies before allowing your plugin to run.
+
+#### Optional: installation from your plugin configuration
+
+SSH Manager is not a dependency of your plugin: no `packages.json` entry, nothing about it in `dependancy_info()`. Your plugin checks SSH Manager before each use, shows its state in the plugin configuration with a button to install, update or enable it, and warns the user when your plugin is updated.
+
+The code below uses `myclientplugin` as plugin ID: replace it, and the texts, with yours. Texts shown to the user are in French and translated by Jeedom (`__()`, `{{…}}`); log messages are in English.
+
+##### Step 1: Check SSH Manager before each use
+
+```PHP
+/**
+ * SSH Manager 2.0 installed and enabled.
+ *
+ * @return string|null reason (log) if it is missing (not installed, not enabled, older than 2.0), null otherwise
+ */
+public static function sshManagerMissing(): ?string {
+    try {
+        $plugin = plugin::byId('sshmanager');
+    } catch (\Throwable $e) {
+        return 'SSH Manager plugin not installed';
+    }
+    if (!$plugin->isActive()) {
+        return 'SSH Manager plugin not enabled';
+    }
+    // Version of the public methods of SSH Manager, not defined before 2.0
+    if (!class_exists('sshmanager') || !defined('sshmanager::VERSION') || sshmanager::VERSION < 2) {
+        return sprintf('SSH Manager 2.0 or later required (installed version: %s)', config::byKey('pluginVersion', 'sshmanager', 'N/A'));
+    }
+    return null;
+}
+```
+
+Call it before any call to SSH Manager (polling, synchronization, actions). When SSH Manager is missing, skip the equipment and write the reason in the log as a `warning`: it is a configuration to complete, not a failure (an `error` would also go to the message center at every polling).
+
+##### Step 2: Equipment page
+
+Include the helper of SSH Manager only when SSH Manager is present, and show a notice instead of the host list otherwise. The notice links to the plugin configuration with the standard button of Jeedom (`gotoPluginConf`), which works on every interface:
+
+```PHP
+<?php
+// At the top of desktop/php/myclientplugin.php
+$sshManagerMissing = myclientplugin::sshManagerMissing();
+?>
+
+<!-- Host field (see Configuration) -->
+<?php if ($sshManagerMissing !== null) { ?>
+    <div class="alert alert-warning" style="margin-bottom:0;">
+        {{Le plugin SSH Manager (version 2.0 minimum) est nécessaire. Installez-le, mettez-le à jour ou activez-le depuis la configuration du plugin :}}
+        <a class="btn btn-primary btn-xs eqLogicAction" data-action="gotoPluginConf"><i class="fas fa-wrench"></i> {{Configuration}}</a>
+    </div>
+<?php } else { ?>
+    <!-- select with the sshmanagerHelper class, see Configuration -->
+<?php } ?>
+
+<?php
+// With the other JS includes
+if ($sshManagerMissing === null) {
+    include_file('desktop', 'sshmanager.helper', 'js', 'sshmanager');
+}
+include_file('desktop', 'myclientplugin', 'js', 'myclientplugin');
+include_file('core', 'plugin.template', 'js');
+?>
+```
+
+Without the select, the host field is not sent when the equipment is saved: the equipment keeps its host, found again once SSH Manager is installed.
+
+In your JS, call `buildSelectHost()` only when it exists:
+
+```JS
+function printEqLogic(_eqLogic) {
+  if (typeof window.buildSelectHost === 'function') {
+    buildSelectHost(_eqLogic.configuration.host_id);
+  }
+}
+```
+
+##### Step 3: Install SSH Manager (plugin class)
+
+These methods install SSH Manager through the update center of Jeedom, check its version, then enable it:
+
+```PHP
+/** Published channels of SSH Manager, by source: Market channels, GitHub branches */
+private const SSHMANAGER_CHANNELS = ['market' => ['stable', 'beta'], 'github' => ['master', 'beta']];
+
+/** Minimum version of SSH Manager (plugin version, in its info.json) */
+private const SSHMANAGER_MIN_VERSION = '2.0';
+
+/**
+ * SSH Manager as installed: version read in its info.json (after an update, the class already loaded keeps the old
+ * one), enabled or not, source and channel of its update entry.
+ *
+ * @return array{version: ?string, enabled: bool, source: ?string, channel: ?string} version null: not installed
+ */
+public static function sshManagerState(): array {
+    $file = __DIR__ . '/../../../sshmanager/plugin_info/info.json';
+    $info = is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
+    $version = is_array($info) && is_string($info['pluginVersion'] ?? null) ? $info['pluginVersion'] : null;
+    try {
+        $enabled = $version !== null && plugin::byId('sshmanager')->isActive();
+    } catch (\Throwable $e) {
+        $enabled = false;
+    }
+    $update = update::byLogicalId('sshmanager');
+    return [
+        'version' => $version,
+        'enabled' => $enabled,
+        'source' => is_object($update) ? (string) $update->getSource() : null,
+        'channel' => is_object($update) ? (string) $update->getConfiguration('version', 'stable') : null,
+    ];
+}
+
+/**
+ * Update entry giving the GitHub account and token: the one of SSH Manager if it is installed from GitHub, otherwise
+ * the one of this plugin if it is.
+ */
+private static function sshManagerGithubAccount(): ?update {
+    foreach (['sshmanager', __CLASS__] as $logicalId) {
+        $update = update::byLogicalId($logicalId);
+        if (is_object($update) && $update->getSource() === 'github' && (string) $update->getConfiguration('user') !== '') {
+            return $update;
+        }
+    }
+    return null;
+}
+
+/**
+ * Sources offered to install SSH Manager: the Market, and GitHub only if SSH Manager or this plugin already comes
+ * from GitHub.
+ *
+ * @return list<string>
+ */
+public static function sshManagerSources(): array {
+    return self::sshManagerGithubAccount() !== null ? ['market', 'github'] : ['market'];
+}
+
+/**
+ * Source and channel offered by default: those of SSH Manager if it is installed (any GitHub branch), otherwise those
+ * of this plugin if they are published; else the stable channel of the Market, or a GitHub branch to type.
+ *
+ * @return array{source: string, channel: string}
+ */
+public static function sshManagerDefaults(): array {
+    $sources = self::sshManagerSources();
+    $entries = array_values(array_filter([update::byLogicalId('sshmanager'), update::byLogicalId(__CLASS__)], 'is_object'));
+    $source = 'market';
+    foreach ($entries as $entry) {
+        if (in_array($entry->getSource(), $sources, true)) {
+            $source = (string) $entry->getSource();
+            break;
+        }
+    }
+    foreach ($entries as $entry) {
+        $channel = (string) $entry->getConfiguration('version', 'stable');
+        $published = $entry->getLogicalId() === 'sshmanager' || in_array($channel, self::SSHMANAGER_CHANNELS[$source], true);
+        if ($entry->getSource() === $source && $published && self::invalidSshManagerChannel($source, $channel) === null) {
+            return ['source' => $source, 'channel' => $channel];
+        }
+    }
+    return ['source' => $source, 'channel' => $source === 'market' ? 'stable' : ''];
+}
+
+/**
+ * @return string|null reason of the refusal (log), null if the channel is valid for the source
+ */
+private static function invalidSshManagerChannel(string $source, string $channel): ?string {
+    if ($source === 'market') {
+        return in_array($channel, self::SSHMANAGER_CHANNELS['market'], true) ? null : sprintf('Invalid Market channel (%s): stable or beta expected', $channel);
+    }
+    if ($source === 'github') {
+        return preg_match('#^[A-Za-z0-9._][A-Za-z0-9._/-]{0,99}$#', $channel) === 1 ? null : sprintf('Invalid GitHub branch (%s)', $channel);
+    }
+    return sprintf('Unknown source (%s)', $source);
+}
+
+/**
+ * Installs SSH Manager, or updates it if it is older than 2.0, from the chosen source and channel, then enables it
+ * (already 2.0: only enabled).
+ *
+ * @return string result (user, translated)
+ * @throws Exception refusal or failure (translated message; the reason is logged)
+ */
+public static function installSSHManager(string $source, string $channel): string {
+    $source = trim($source);
+    $channel = trim($channel);
+    $state = self::sshManagerState();
+    if ($state['version'] === null || version_compare($state['version'], self::SSHMANAGER_MIN_VERSION, '<')) {
+        if (!in_array($source, self::sshManagerSources(), true)) {
+            log::add(__CLASS__, 'warning', sprintf('[SSHMANAGER] Source not available (%s)', $source));
+            throw new Exception(sprintf(__('Source indisponible : %s', __FILE__), $source));
+        }
+        $refusal = self::invalidSshManagerChannel($source, $channel);
+        if ($refusal !== null) {
+            log::add(__CLASS__, 'warning', '[SSHMANAGER] ' . $refusal);
+            throw new Exception(sprintf(__('Canal ou branche invalide : %s', __FILE__), $channel));
+        }
+        self::downloadSSHManager($source, $channel, $state['version'] === null);
+        $state = self::sshManagerState();
+        if ($state['version'] === null) {
+            log::add(__CLASS__, 'error', '[SSHMANAGER] SSH Manager not installed after the download (see the update log)');
+            throw new Exception(__("SSH Manager n'a pas pu être installé (voir le log update)", __FILE__));
+        }
+        if (version_compare($state['version'], self::SSHMANAGER_MIN_VERSION, '<')) {
+            log::add(__CLASS__, 'warning', sprintf('[SSHMANAGER] Channel %s (%s) provides SSH Manager %s, %s or later required', $channel, $source, $state['version'], self::SSHMANAGER_MIN_VERSION));
+            throw new Exception(sprintf(__('Le canal %s fournit SSH Manager %s : la version 2.0 minimum est nécessaire', __FILE__), $channel, $state['version']));
+        }
+        log::add(__CLASS__, 'info', '[SSHMANAGER] SSH Manager ' . $state['version'] . ' installed');
+    }
+    if (!$state['enabled']) {
+        try {
+            plugin::byId('sshmanager')->setIsEnable(1);
+        } catch (\Throwable $e) {
+            log::add(__CLASS__, 'error', '[SSHMANAGER] SSH Manager could not be enabled (error: ' . $e->getMessage() . ')');
+            throw new Exception(sprintf(__("SSH Manager n'a pas pu être activé : %s", __FILE__), $e->getMessage()));
+        }
+        log::add(__CLASS__, 'info', '[SSHMANAGER] SSH Manager enabled');
+    }
+    // Message of the update of this plugin (step 6): no longer relevant
+    message::removeAll(__CLASS__, 'sshManager');
+    return sprintf(__('SSH Manager %s est installé et activé', __FILE__), $state['version']);
+}
+
+/**
+ * Downloads SSH Manager through the update center (entry "sshmanager" reused or created). A new installation that
+ * fails is removed, as the Market of Jeedom does.
+ *
+ * @throws Exception update disabled for SSH Manager, or failure (translated message)
+ */
+private static function downloadSSHManager(string $source, string $channel, bool $absent): void {
+    $entry = update::byLogicalId('sshmanager');
+    if (is_object($entry) && $entry->getConfiguration('doNotUpdate') == 1) {
+        log::add(__CLASS__, 'warning', '[SSHMANAGER] Update of SSH Manager disabled in the update center');
+        throw new Exception(__('La mise à jour de SSH Manager est désactivée dans le centre de mises à jour', __FILE__));
+    }
+    // Read before the entry of SSH Manager is changed: it can be the one giving the account
+    $account = $source === 'github' ? self::sshManagerGithubAccount() : null;
+    $new = !is_object($entry);
+    if ($new) {
+        $entry = new update();
+    }
+    $entry->setLogicalId('sshmanager');
+    $entry->setType('plugin');
+    $entry->setSource($source);
+    $entry->setConfiguration('version', $channel);
+    if ($account !== null) {
+        $entry->setConfiguration('user', $account->getConfiguration('user'));
+        $entry->setConfiguration('repository', 'SSH-Manager');
+        $entry->setConfiguration('token', $account->getConfiguration('token'));
+    }
+    log::add(__CLASS__, 'info', sprintf('[SSHMANAGER] %s SSH Manager (source: %s, channel: %s)', $absent ? 'Installing' : 'Updating', $source, $channel));
+    ignore_user_abort(true);
+    set_time_limit(300);
+    try {
+        $entry->save();
+        $entry->doUpdate();
+    } catch (\Throwable $e) {
+        log::add(__CLASS__, 'error', '[SSHMANAGER] SSH Manager could not be ' . ($absent ? 'installed' : 'updated') . ' (error: ' . $e->getMessage() . ')');
+        // New installation only: deleteObjet() also removes the equipments and the configuration
+        if ($new && $absent) {
+            try {
+                $entry->deleteObjet();
+            } catch (\Throwable $e2) {
+            }
+        }
+        throw new Exception(sprintf($absent ? __("SSH Manager n'a pas pu être installé : %s", __FILE__) : __("SSH Manager n'a pas pu être mis à jour : %s", __FILE__), $e->getMessage()));
+    }
+}
+```
+
+Points to keep if you adapt this code:
+
+- **Version read in `info.json`**: after an update in the same request, the class `sshmanager` already loaded keeps the old version.
+- **GitHub only with a known account**: the account and the token come from an entry of the update center (SSH Manager or your plugin), never from your code. Without one, only the Market is offered; the user who wants GitHub adds SSH Manager from the plugin page of Jeedom first.
+- **Version checked after the download**: a channel can provide SSH Manager 1.x.
+- **`doNotUpdate`**: `doUpdate()` does nothing, without error, when the update of the entry is disabled; refuse before.
+- **The request waits for the end of the installation**, as the installation of a plugin from the Market of Jeedom does; `ignore_user_abort()` lets it finish if the page is left.
+- **`deleteObjet()` only for a new installation**: it also removes the equipments and the configuration of the plugin.
+- **`setIsEnable(1)`** runs the install function of SSH Manager and checks its requirements (Debian version).
+- Mask the secrets of your plugin in the messages you log, if it has some.
+
+##### Step 4: AJAX action
+
+In `core/ajax/myclientplugin.ajax.php`, after `ajax::init()` and the check of the user (administrator):
+
+```PHP
+if (init('action') == 'installSSHManager') {
+    $message = myclientplugin::installSSHManager((string) init('source'), (string) init('channel'));
+    $state = myclientplugin::sshManagerState();
+    ajax::success(['message' => $message, 'source' => $state['source'], 'channel' => $state['channel']]);
+}
+```
+
+##### Step 5: Plugin configuration page
+
+In `plugin_info/configuration.php`, show the state of SSH Manager, and the choice of the source and the channel when it has to be downloaded:
+
+```PHP
+<?php
+$sshmState = myclientplugin::sshManagerState();
+$sshmSources = myclientplugin::sshManagerSources();
+$sshmDefaults = myclientplugin::sshManagerDefaults();
+$sshmTooOld = $sshmState['version'] !== null && version_compare($sshmState['version'], '2.0', '<');
+// Download needed (absent or older than 2.0); already 2.0 but disabled: enable only
+$sshmDownload = $sshmState['version'] === null || $sshmTooOld;
+$sshmReady = !$sshmDownload && $sshmState['enabled'];
+?>
+<div class="form-group">
+    <label class="col-md-3 control-label">{{État de SSH Manager}}</label>
+    <div class="col-md-6" style="display:flex; align-items:center; gap:10px;">
+        <span id="span_sshmStatus"><?php echo $sshmReady ? '<span class="label label-success">{{OK}}</span>' : '<span class="label label-warning">{{2.0 minimum nécessaire}}</span>' ?></span>
+        <?php if (!$sshmReady && !$sshmDownload) { ?>
+            <a class="btn btn-success btn-xs" id="btn_installSSHM"><i class="fas fa-plug"></i> {{Activer SSH Manager}}</a>
+        <?php } ?>
+    </div>
+</div>
+<?php if ($sshmDownload) { ?>
+<div class="form-group" id="div_sshmInstall">
+    <label class="col-md-3 control-label">{{Installer SSH Manager}}</label>
+    <div class="col-md-6" style="display:flex; align-items:center; gap:10px;">
+        <select class="form-control input-sm" id="sel_sshmSource" style="width:auto;">
+            <?php foreach ($sshmSources as $source) { ?>
+                <option value="<?php echo $source ?>" <?php echo $source === $sshmDefaults['source'] ? 'selected' : '' ?>><?php echo $source === 'github' ? 'GitHub' : 'Market' ?></option>
+            <?php } ?>
+        </select>
+        <select class="form-control input-sm" id="sel_sshmMarket" style="width:auto;">
+            <option value="stable">stable</option>
+            <option value="beta" <?php echo $sshmDefaults['source'] === 'market' && $sshmDefaults['channel'] === 'beta' ? 'selected' : '' ?>>beta</option>
+        </select>
+        <input class="form-control input-sm" id="in_sshmBranch" style="width:160px;" placeholder="{{Branche (master, beta...)}}"
+            value="<?php echo $sshmDefaults['source'] === 'github' ? htmlspecialchars($sshmDefaults['channel']) : '' ?>" />
+        <a class="btn btn-success btn-sm" id="btn_installSSHM"><i class="fas fa-plug"></i> <?php echo $sshmTooOld ? '{{Mettre à jour SSH Manager}}' : '{{Installer SSH Manager}}' ?></a>
+    </div>
+</div>
+<?php } ?>
+```
+
+```HTML
+<script>
+(function () {
+    'use strict'
+    const button = document.getElementById('btn_installSSHM')
+    if (!button) {
+        return
+    }
+    const source = document.getElementById('sel_sshmSource')
+    const market = document.getElementById('sel_sshmMarket')
+    const branch = document.getElementById('in_sshmBranch')
+    const label = button.innerHTML
+    // Market channel or GitHub branch, by source; enable only: no source, no channel
+    const channel = () => source === null ? '' : (source.value === 'github' ? branch.value.trim() : market.value)
+    // GitHub branch to type: button disabled while the field is empty
+    const refreshButton = () => button.classList.toggle('disabled', source !== null && channel() === '')
+    const refreshFields = () => {
+        if (source !== null) {
+            market.style.display = source.value === 'market' ? '' : 'none'
+            branch.style.display = source.value === 'github' ? '' : 'none'
+        }
+        refreshButton()
+    }
+    source?.addEventListener('change', refreshFields)
+    branch?.addEventListener('input', refreshButton)
+    refreshFields()
+
+    // fetch(): domUtils.ajax sends the request again after an HTTP error (installation run several times)
+    // and does not call error (button left disabled)
+    button.addEventListener('click', () => {
+        if (button.classList.contains('disabled')) {
+            return
+        }
+        button.classList.add('disabled')
+        button.innerHTML = '<i class="fas fa-spinner fa-spin"></i> {{En cours...}}'
+        const done = (message, level) => {
+            button.innerHTML = label
+            refreshButton()
+            jeedomUtils.showAlert({ message: message, level: level })
+        }
+        fetch('plugins/myclientplugin/core/ajax/myclientplugin.ajax.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({ action: 'installSSHManager', source: source ? source.value : '', channel: channel() })
+        })
+        .then((response) => {
+            if (!response.ok) {
+                throw new Error('HTTP ' + response.status)
+            }
+            return response.json()
+        })
+        .then((data) => {
+            if (data.state !== 'ok') {
+                done(data.result || '{{Erreur inconnue}}', 'danger')
+                return
+            }
+            // Success: state updated in place, button and install line removed
+            document.getElementById('span_sshmStatus').innerHTML = '<span class="label label-success">{{OK}}</span>'
+            document.getElementById('div_sshmInstall')?.remove()
+            button.remove()
+            jeedomUtils.showAlert({ message: data.result.message, level: 'success' })
+        })
+        .catch((error) => done(error.message, 'danger'))
+    })
+})()
+</script>
+```
+
+The equipment page has to be loaded again to show the host list (step 2): say so in the message of success if the configuration was opened from an equipment.
+
+##### Step 6: Update of your plugin
+
+In `plugin_info/install.php`, warn the user in the message center when an equipment needs SSH Manager and it is missing. The message has its own logical ID: it is replaced at each update, and removed by `installSSHManager()`:
+
+```PHP
+function myclientplugin_update() {
+    // ...
+    $needsSSHManager = false;
+    foreach (eqLogic::byType('myclientplugin') as $eqLogic) {
+        // Remote equipment, even disabled: it will need SSH Manager
+        if ($eqLogic->getConfiguration('mode') == 'remote') {
+            $needsSSHManager = true;
+        }
+    }
+    message::removeAll('myclientplugin', 'sshManager');
+    $sshManagerMissing = myclientplugin::sshManagerMissing();
+    if ($needsSSHManager && $sshManagerMissing !== null) {
+        log::add('myclientplugin', 'warning', '[UPDATE] ' . $sshManagerMissing . ' (install it from the plugin configuration)');
+        message::add(
+            'myclientplugin',
+            __('SSH Manager 2.0 minimum est nécessaire : installez-le, mettez-le à jour ou activez-le depuis la configuration du plugin', __FILE__),
+            '',
+            'sshManager'
+        );
+    }
+}
+```
 
 #### Contract version
 
@@ -119,7 +560,7 @@ The edit button must have `sshmanagerHelper` class and attribute `data-helper="e
 
 #### Include JS
 
-In the same file, you need to include our helper js file. Do this at the same place than other js include:
+In the same file, you need to include our helper js file. Do this at the same place than other js include (if SSH Manager is optional for your plugin, include it only when SSH Manager is present: see [Step 2: Equipment page](#step-2-equipment-page)):
 
 ```PHP
 <?php include_file('desktop', 'sshmanager.helper', 'js', 'sshmanager'); // do not change anything on this line ?>
@@ -366,7 +807,7 @@ Close the connections when your plugin is done, so that they do not stay open un
 
 ### Best Practices
 
-1. **Check the contract version** in `dependancy_info()` (`sshmanager::VERSION >= 2`).
+1. **Check the contract version** (`sshmanager::VERSION >= 2`): in `dependancy_info()` if SSH Manager is a dependency of your plugin, before each use otherwise.
 2. **Use labels** as keys of the batch: they show up in the log of SSH Manager and in its exceptions.
 3. **Check each result** with `isSuccess()` (or `status` and `exitStatus`) before using its output: an empty output can come from a failed command.
 4. **Catch `sshmanager_exception`** around the calls, and use `getResults()` to keep what was obtained before the failure.
