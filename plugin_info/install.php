@@ -73,9 +73,7 @@ function sshmanager_update(): void {
         $pathsToRemove = [
             // Accepte fichiers ET répertoires (rm -rf) — ajouter ici les chemins à supprimer à chaque mise à jour
             $pluginDir . '/desktop/js/mod.add.sshmanager.js',
-            // Restes de la 1.x, que le Core ne nettoie pas (racine et vendor/) : fichiers de développement, exclus de
-            // l'archive depuis la 2.0, et fichiers de phpseclib 3 absents de phpseclib 4 (jamais chargés). À la mise à jour
-            // de phpseclib, retirer de cette liste tout fichier que la nouvelle version livrerait.
+            // Fichiers de développement livrés par la 1.x (exclus de l'archive depuis la 2.0)
             $pluginDir . '/composer.json',
             $pluginDir . '/composer.lock',
             $pluginDir . '/CLAUDE.md',
@@ -84,16 +82,6 @@ function sshmanager_update(): void {
             $pluginDir . '/.vscode',
             $pluginDir . '/.gitattributes',
             $pluginDir . '/.gitignore',
-            $pluginDir . '/vendor/paragonie/random_compat',
-            $pluginDir . '/vendor/phpseclib/phpseclib/phpseclib/bootstrap.php',
-            $pluginDir . '/vendor/phpseclib/phpseclib/phpseclib/Crypt/Random.php',
-            $pluginDir . '/vendor/phpseclib/phpseclib/phpseclib/Exception/BadModeException.php',
-            $pluginDir . '/vendor/phpseclib/phpseclib/phpseclib/Exception/FileNotFoundException.php',
-            $pluginDir . '/vendor/phpseclib/phpseclib/phpseclib/Exception/InconsistentSetupException.php',
-            $pluginDir . '/vendor/phpseclib/phpseclib/phpseclib/Exception/InsufficientSetupException.php',
-            $pluginDir . '/vendor/phpseclib/phpseclib/phpseclib/Exception/UnableToConnectException.php',
-            $pluginDir . '/vendor/phpseclib/phpseclib/phpseclib/Exception/UnsupportedFormatException.php',
-            $pluginDir . '/vendor/phpseclib/phpseclib/phpseclib/Exception/UnsupportedOperationException.php',
         ];
         $cleanupRemoved = 0;
         $cleanupErrors = 0;
