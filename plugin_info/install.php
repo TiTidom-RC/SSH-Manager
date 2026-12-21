@@ -45,8 +45,8 @@ function sshmanager_install(): void {
     $pluginBranch = sshmanager::getPluginBranch();
     config::save('pluginBranch', $pluginBranch, 'sshmanager');
 
-    message::removeAll('sshmanager');
-    message::add('sshmanager', 'Installation du plugin SSH Manager :: v' . $pluginVersion, 'install');
+    message::removeAll('sshmanager', 'install');
+    message::add('sshmanager', sprintf(__('Activation du plugin SSH Manager (version %s)', __FILE__), $pluginVersion), '', 'install');
 
     sshmanager_initDefaultConfig();
 }
@@ -61,8 +61,8 @@ function sshmanager_update(): void {
     config::save('pluginBranch', $pluginBranch, 'sshmanager');
 
     if (config::byKey('disableUpdateMsg', 'sshmanager', '0') == '0') {
-        message::removeAll('sshmanager');
-        message::add('sshmanager', 'Mise à jour du plugin SSH Manager :: v' . $pluginVersion, 'update');
+        message::removeAll('sshmanager', 'update');
+        message::add('sshmanager', sprintf(__('Mise à jour du plugin SSH Manager (version %s)', __FILE__), $pluginVersion), '', 'update');
     }
 
     sshmanager_initDefaultConfig();
