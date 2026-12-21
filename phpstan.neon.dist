@@ -1,2 +1,38 @@
 parameters:
+    # Niveau de l'analyse, aussi utilisé par la CI (checkPHPCompat.yml). Le niveau 7 ajoute surtout des faux positifs
+    # dus aux commentaires de type du Core (méthodes documentées comme renvoyant « object »)
+    level: 6
     reportUnmatchedIgnoredErrors: true
+    ignoreErrors:
+        # Fonctions appelées par Jeedom (méthodes héritées d'eqLogic et cmd, crons, postConfig_*, install.php) :
+        # leur signature est celle qu'attend le Core, aucun type n'y est ajouté
+        -
+            identifier: missingType.return
+            message: '#^(Method sshmanager(Cmd|_draftHost)?::(decrypt|encrypt|getConfigForCommunity|preInsert|postSave|preSave|preRemove|save|cronCmd|cronEqLogic)\(\)|Function sshmanager_(install|update|remove)\(\)) has no return type specified\.$#'
+        -
+            identifier: missingType.parameter
+            message: '#^Method sshmanager(_draftHost)?::(postConfig_[A-Za-z]+|cronCmd|cronEqLogic|save)\(\) has parameter \$_(value|options|direct) with no type specified\.$#'
+        # Commentaires de type du Core inexacts : cron::byClassAndFunction() accepte un tableau d'options (il le passe
+        # à json_encode) et renvoie un objet ou rien (d'où le test is_object), cmd::getLogicalId() et setLogicalId()
+        # manipulent une chaîne, cmd::execute() renvoie la valeur de la commande
+        -
+            identifier: argument.type
+            message: '#^Parameter \#3 \$_option of static method cron::byClassAndFunction\(\) expects string, array<string, int> given\.$#'
+        -
+            identifier: function.alreadyNarrowedType
+            message: '#^Call to function is_object\(\) with object will always evaluate to true\.$#'
+        -
+            identifier: equal.alwaysFalse
+            message: '#^Loose comparison using == between int\|null and ''refresh'' will always evaluate to false\.$#'
+        -
+            identifier: argument.type
+            message: '#^Parameter \#1 \$_logicalId of method cmd::setLogicalId\(\) expects int, string given\.$#'
+        -
+            identifier: return.type
+            message: '#^Method sshmanagerCmd::execute\(\) should return bool but returns string\.$#'
+        # phpseclib ne déclare pas cette exception (@throws), mais PublicKeyLoader::load() la lève bien pour une clé
+        # chiffrée sans phrase de passe (vérifié par KeyAuthenticationTest)
+        -
+            identifier: catch.neverThrown
+            message: '#^Dead catch - phpseclib4\\Exception\\PasswordNeededException is never thrown in the try block\.$#'
+            path: core/class/sshmanager.class.php

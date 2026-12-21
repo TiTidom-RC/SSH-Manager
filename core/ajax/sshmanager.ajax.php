@@ -131,7 +131,7 @@ try {
             try {
                 $plugin = plugin::byId($usedBy->getEqType_name());
                 $line = '<a class="btn btn-xs btn-info"><img class="img-responsive" style="width:15px;display:inline-block;" src="' . $plugin->getPathImgIcon() . '" /> ' . $plugin->getName() . ' </a> - ';
-            } catch (Exception $e) {
+            } catch (Exception) {
                 // Plugin introuvable (désinstallé) : l'équipement est affiché sans son icône.
             }
             $groups[__('Equipement(s)', __FILE__)][] = $line . $button($usedBy->getLinkToConfiguration(), $usedBy->getIsEnable() == 1 ? 'btn-info' : 'btn-secondary', $usedBy->getHumanName(true));

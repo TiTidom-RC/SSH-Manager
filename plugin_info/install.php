@@ -132,7 +132,7 @@ function sshmanager_remove() {
     
     // Remove all cron jobs
     foreach (eqLogic::byType('sshmanager', false) as $sshmanager) {
-        $cron = cron::byClassAndFunction('sshmanager', 'cronEqLogic', ['SSHManager_Id' => intval($sshmanager->getId())]);
+        $cron = cron::byClassAndFunction('sshmanager', 'cronEqLogic', ['SSHManager_Id' => (int) $sshmanager->getId()]);
         if (is_object($cron)) {
             $cron->remove();
         }
