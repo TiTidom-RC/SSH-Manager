@@ -16,19 +16,19 @@
  * along with Jeedom. If not, see <http://www.gnu.org/licenses/>.
  */
 
-require_once dirname(__FILE__) . '/../../../core/php/core.inc.php';
+require_once __DIR__ . '/../../../core/php/core.inc.php';
 
 /**
  * Valeurs par défaut de la configuration du plugin, écrites seulement si la clé est vide.
  * Appelée à l'installation et à la mise à jour.
  */
 function sshmanager_initDefaultConfig(): void {
-    $defaults = array(
+    $defaults = [
         'refreshOnSave'    => '1',
         'disableUpdateMsg' => '0',
         'strictHostKey'    => '0',
         'sshDebug'         => 'off',
-    );
+    ];
     foreach ($defaults as $key => $value) {
         if (config::byKey($key, 'sshmanager') == '') {
             config::save($key, $value, 'sshmanager');
@@ -70,7 +70,7 @@ function sshmanager_update() {
     /* Ménage dans les répertoires du plugin si besoin */
     $pluginDir = dirname(__DIR__);
     try {
-        $pathsToRemove = array(
+        $pathsToRemove = [
             // Accepte fichiers ET répertoires (rm -rf) — ajouter ici les chemins à supprimer à chaque mise à jour
             $pluginDir . '/desktop/js/mod.add.sshmanager.js',
             // Restes de la 1.x, que le Core ne nettoie pas (racine et vendor/) : fichiers de développement, exclus de
@@ -94,12 +94,12 @@ function sshmanager_update() {
             $pluginDir . '/vendor/phpseclib/phpseclib/phpseclib/Exception/UnableToConnectException.php',
             $pluginDir . '/vendor/phpseclib/phpseclib/phpseclib/Exception/UnsupportedFormatException.php',
             $pluginDir . '/vendor/phpseclib/phpseclib/phpseclib/Exception/UnsupportedOperationException.php',
-        );
+        ];
         $cleanupRemoved = 0;
         $cleanupErrors = 0;
         foreach ($pathsToRemove as $path) {
             if (file_exists($path)) {
-                $output = array();
+                $output = [];
                 $returnVar = 0;
                 exec('rm -rf ' . escapeshellarg($path) . ' 2>&1', $output, $returnVar);
                 if ($returnVar !== 0) {
@@ -132,7 +132,7 @@ function sshmanager_remove() {
     
     // Remove all cron jobs
     foreach (eqLogic::byType('sshmanager', false) as $sshmanager) {
-        $cron = cron::byClassAndFunction('sshmanager', 'cronEqLogic', array('SSHManager_Id' => intval($sshmanager->getId())));
+        $cron = cron::byClassAndFunction('sshmanager', 'cronEqLogic', ['SSHManager_Id' => intval($sshmanager->getId())]);
         if (is_object($cron)) {
             $cron->remove();
         }

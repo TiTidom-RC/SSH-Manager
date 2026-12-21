@@ -111,36 +111,31 @@ class sshmanager extends eqLogic {
         log::add(__CLASS__, 'info', '[CONFIG] SSH debug: ' . $_value . ' (applied to new connections)');
     }
 
-    public static function getPluginBranch() {
-        $pluginBranch = 'N/A';
-		try {
-			$_updateSSHManager = update::byLogicalId('sshmanager');
-			$pluginBranch = $_updateSSHManager->getConfiguration('version', 'N/A') . ' (' . $_updateSSHManager->getSource() . ')';
-		}
-		catch (\Exception $e) {
-			log::add(__CLASS__, 'warning', '[BRANCH] Cannot read plugin branch (error: ' . $e->getMessage() . ')');
-		}
-		log::add(__CLASS__, 'info', '[BRANCH] Plugin branch: ' . $pluginBranch);
+    /**
+     * Branche installée et sa source (« beta (github) »…), « N/A » si le Core ne connaît pas la mise à jour du plugin.
+     */
+    public static function getPluginBranch(): string {
+        $update = update::byLogicalId('sshmanager');
+        if (is_object($update)) {
+            $pluginBranch = $update->getConfiguration('version', 'N/A') . ' (' . $update->getSource() . ')';
+        } else {
+            $pluginBranch = 'N/A';
+            log::add(__CLASS__, 'warning', '[BRANCH] Cannot read plugin branch (no update entry)');
+        }
+        log::add(__CLASS__, 'info', '[BRANCH] Plugin branch: ' . $pluginBranch);
         return $pluginBranch;
     }
 
-    public static function getPluginVersion() {
-        $pluginVersion = '0.0.0';
-        try {
-            if (!file_exists(dirname(__FILE__) . '/../../plugin_info/info.json')) {
-                log::add(__CLASS__, 'warning', '[VERSION] info.json file missing');
-            }
-            $data = json_decode(file_get_contents(dirname(__FILE__) . '/../../plugin_info/info.json'), true);
-            if (!is_array($data)) {
-                log::add(__CLASS__, 'warning', '[VERSION] Cannot decode info.json');
-            }
-            try {
-                $pluginVersion = $data['pluginVersion'];
-            } catch (\Exception $e) {
-                log::add(__CLASS__, 'warning', '[VERSION] pluginVersion key missing in info.json');
-            }
-        } catch (\Exception $e) {
-            log::add(__CLASS__, 'warning', '[VERSION] Cannot read plugin version (error: ' . $e->getMessage() . ')');
+    /**
+     * Version du plugin (« pluginVersion » de plugin_info/info.json), « 0.0.0 » si elle est illisible.
+     */
+    public static function getPluginVersion(): string {
+        $file = __DIR__ . '/../../plugin_info/info.json';
+        $data = is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
+        $pluginVersion = is_array($data) && is_string($data['pluginVersion'] ?? null) ? $data['pluginVersion'] : null;
+        if ($pluginVersion === null) {
+            $pluginVersion = '0.0.0';
+            log::add(__CLASS__, 'warning', '[VERSION] Cannot read pluginVersion in plugin_info/info.json');
         }
         log::add(__CLASS__, 'info', '[VERSION] Plugin version: ' . $pluginVersion);
         return $pluginVersion;
@@ -1252,12 +1247,12 @@ class sshmanager extends eqLogic {
         if (trim($this->getConfiguration('autorefresh')) != '') {
             log::add(__CLASS__, 'debug', '[' . $this->getName() . '] Auto-refresh cron: ' . $this->getConfiguration('autorefresh'));
 
-            $cron = cron::byClassAndFunction(__CLASS__, 'cronEqLogic', array('SSHManager_Id' => intval($this->getId())));
+            $cron = cron::byClassAndFunction(__CLASS__, 'cronEqLogic', ['SSHManager_Id' => intval($this->getId())]);
             if (!is_object($cron)) {
                 $cron = new cron();
                 $cron->setClass(__CLASS__);
                 $cron->setFunction('cronEqLogic');
-                $cron->setOption(array('SSHManager_Id' => intval($this->getId())));
+                $cron->setOption(['SSHManager_Id' => intval($this->getId())]);
                 $cron->setDeamon(0);
             }
             if ($this->getIsEnable()) {
@@ -1273,7 +1268,7 @@ class sshmanager extends eqLogic {
                 $cron->setTimeout(1);
                 log::add(__CLASS__, 'debug', '[' . $this->getName() . '] Auto-refresh cron timeout: 1 min');
             } else {
-                $_ExpMatch = array();
+                $_ExpMatch = [];
                 $_ExpResult = preg_match('/^([0-9,]+|\*)\/([0-9]+)/', $_cronPattern, $_ExpMatch);
                 if ($_ExpResult === 1) {
                     $cron->setTimeout(intval($_ExpMatch[2]));
@@ -1285,7 +1280,7 @@ class sshmanager extends eqLogic {
             }
             $cron->save();
         } else {
-            $cron = cron::byClassAndFunction(__CLASS__, 'cronEqLogic', array('SSHManager_Id' => intval($this->getId())));
+            $cron = cron::byClassAndFunction(__CLASS__, 'cronEqLogic', ['SSHManager_Id' => intval($this->getId())]);
             if (is_object($cron)) {
                 $cron->remove();
                 log::add(__CLASS__, 'debug', '[' . $this->getName() . '] Auto-refresh cron removed');
@@ -1422,7 +1417,7 @@ class sshmanager extends eqLogic {
         config::remove('hostKey::' . $this->getId(), __CLASS__);
 
         // Remove cron jobs
-        $cron = cron::byClassAndFunction(__CLASS__, 'cronEqLogic', array('SSHManager_Id' => intval($this->getId())));
+        $cron = cron::byClassAndFunction(__CLASS__, 'cronEqLogic', ['SSHManager_Id' => intval($this->getId())]);
         if (is_object($cron)) {
             $cron->remove();
         }
@@ -1771,12 +1766,12 @@ class sshmanagerCmd extends cmd {
             if (trim($this->getConfiguration('cmdCronRefresh')) != '') {
                 log::add(get_class($this->getEqLogic()), 'debug', '[' . $this->getEqLogic()->getName() . '][' . $this->getName() . '] Command cron: ' . $this->getConfiguration('cmdCronRefresh'));
                 
-                $cron = cron::byClassAndFunction(get_class($this->getEqLogic()), 'cronCmd', array('cmd_id' => intval($this->getId())));
+                $cron = cron::byClassAndFunction(get_class($this->getEqLogic()), 'cronCmd', ['cmd_id' => intval($this->getId())]);
                 if (!is_object($cron)) {
                     $cron = new cron();
                     $cron->setClass(get_class($this->getEqLogic()));
                     $cron->setFunction('cronCmd');
-                    $cron->setOption(array('cmd_id' => intval($this->getId())));
+                    $cron->setOption(['cmd_id' => intval($this->getId())]);
                     $cron->setDeamon(0);
                 }
                 if ($this->getEqLogic()->getIsEnable()) {
@@ -1792,7 +1787,7 @@ class sshmanagerCmd extends cmd {
                     $cron->setTimeout(1);
                     log::add(get_class($this->getEqLogic()), 'debug', '[' . $this->getEqLogic()->getName() . '][' . $this->getName() . '] Command cron timeout: 1 min');
                 } else {
-                    $_ExpMatch = array();
+                    $_ExpMatch = [];
                     $_ExpResult = preg_match('/^([0-9,]+|\*)\/([0-9]+)/', $_cronPattern, $_ExpMatch);
                     if ($_ExpResult === 1) {
                         $cron->setTimeout(intval($_ExpMatch[2]));
@@ -1804,14 +1799,14 @@ class sshmanagerCmd extends cmd {
                 }
                 $cron->save();
             } else {
-                $cron = cron::byClassAndFunction(get_class($this->getEqLogic()), 'cronCmd', array('cmd_id' => intval($this->getId())));
+                $cron = cron::byClassAndFunction(get_class($this->getEqLogic()), 'cronCmd', ['cmd_id' => intval($this->getId())]);
                 if (is_object($cron)) {
                     $cron->remove();
                     log::add(get_class($this->getEqLogic()), 'debug', '[' . $this->getEqLogic()->getName() . '][' . $this->getName() . '] Command cron removed');
                 }
             }
         } else {
-            $cron = cron::byClassAndFunction(get_class($this->getEqLogic()), 'cronCmd', array('cmd_id' => intval($this->getId())));
+            $cron = cron::byClassAndFunction(get_class($this->getEqLogic()), 'cronCmd', ['cmd_id' => intval($this->getId())]);
             if (is_object($cron)) {
                 $cron->remove();
                 log::add(get_class($this->getEqLogic()), 'debug', '[' . $this->getEqLogic()->getName() . '][' . $this->getName() . '] Command cron removed: command is no longer of type Refresh');
@@ -1822,7 +1817,7 @@ class sshmanagerCmd extends cmd {
     }
 
     public function preRemove() {
-        $cron = cron::byClassAndFunction(get_class($this->getEqLogic()), 'cronCmd', array('cmd_id' => intval($this->getId())));
+        $cron = cron::byClassAndFunction(get_class($this->getEqLogic()), 'cronCmd', ['cmd_id' => intval($this->getId())]);
         if (is_object($cron)) {
             $cron->remove();
             log::add(get_class($this->getEqLogic()), 'debug', '[' . $this->getEqLogic()->getName() . '][' . $this->getName() . '] Command cron removed with the command');

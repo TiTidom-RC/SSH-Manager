@@ -38,7 +38,7 @@ function sshmanagerTestConnection(sshmanager $host): string {
 }
 
 try {
-    require_once dirname(__FILE__) . '/../../../../core/php/core.inc.php';
+    require_once __DIR__ . '/../../../../core/php/core.inc.php';
     include_file('core', 'authentification', 'php');
 
     if (!isConnect('admin')) {
@@ -49,10 +49,10 @@ try {
      En V3 : indiquer l'argument 'true' pour contrôler le token d'accès Jeedom
      En V4 : autoriser l'exécution d'une méthode 'action' en GET en indiquant le(s) nom(s) de(s) action(s) dans un tableau en argument
     */
-    ajax::init(array());
+    ajax::init([]);
 
     if (init('action') == 'getRemoteHosts') {
-        $remoteHosts = array();
+        $remoteHosts = [];
         if (class_exists('sshmanager')) {
             $remoteHosts = sshmanager::getRemoteHosts();
         } 
@@ -65,11 +65,11 @@ try {
             throw new Exception(__('Equipement SSH introuvable', __FILE__));
         }
         // Convert to array for JavaScript consumption
-        $result = array(
+        $result = [
             'id' => $eqLogic->getId(),
             'name' => $eqLogic->getName(),
             'configuration' => $eqLogic->getConfiguration()
-        );
+        ];
         ajax::success($result);
     }
 
