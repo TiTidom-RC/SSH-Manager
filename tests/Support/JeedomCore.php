@@ -611,6 +611,15 @@ class cmd {
         $this->lastValue = $_value;
         return $this;
     }
+
+    /**
+     * cmd::event : nouvelle valeur d'une commande info (les autres types sont ignorés).
+     */
+    public function event($_value, $_datetime = null, $_loop = 1) {
+        if ($this->getType() === 'info') {
+            $this->lastValue = $_value;
+        }
+    }
 }
 
 class cron {
