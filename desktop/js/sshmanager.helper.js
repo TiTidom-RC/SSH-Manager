@@ -124,12 +124,14 @@
     /**
      * Teste la connexion avec les valeurs saisies dans la fenêtre, sans les enregistrer (bouton du titre) : le serveur
      * ouvre une connexion SSH avec ces valeurs, puis la ferme ; rien n'est enregistré, pas même la clé du serveur.
+     * L'ID de l'hôte édité (vide pour un ajout) permet de vérifier la clé du serveur déjà enregistrée.
      * @param {HTMLElement} button
      */
     function testModalConnection(button) {
         const content = jeeDialog.get('#' + MODAL_ID, 'content');
         if (!content || button.classList.contains('disabled')) return;
         const values = modalValues(content);
+        const id = content.querySelector('.eqLogicAttr[data-l1key="id"]')?.value ?? '';
         const icon = button.querySelector('i');
         button.classList.add('disabled');
         icon?.classList.replace('fa-plug', 'fa-spinner');
@@ -142,7 +144,7 @@
         domUtils.ajax({
             type: 'POST',
             url: AJAX_URL,
-            data: { action: 'testHostValues', name: values.name, configuration: JSON.stringify(values.configuration) },
+            data: { action: 'testHostValues', id: id, name: values.name, configuration: JSON.stringify(values.configuration) },
             dataType: 'json',
             global: false,
             error: function (request) {

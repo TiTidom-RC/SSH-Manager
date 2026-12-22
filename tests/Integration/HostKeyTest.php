@@ -103,6 +103,76 @@ final class HostKeyTest extends SshManagerTestCase {
         \sshmanager::readFile($host->getId(), '/etc/hostname');
     }
 
+    /**
+     * Hôte provisoire de la fenêtre « Éditer un hôte » : valeurs de connexion de ssh-test, clé de serveur de l'hôte édité.
+     */
+    private function draftOf(\sshmanager $editedHost, string $password): \sshmanager_draftHost {
+        return \sshmanager::draftHost('Hôte édité', [
+            \sshmanager::CONFIG_AUTH_METHOD => \sshmanager::AUTH_METHOD_PASSWORD,
+            \sshmanager::CONFIG_HOST => SshTestEnv::get('SSH_TEST_HOST'),
+            \sshmanager::CONFIG_PORT => SshTestEnv::get('SSH_TEST_PORT'),
+            \sshmanager::CONFIG_USERNAME => SshTestEnv::get('SSH_TEST_USER_PASS'),
+            \sshmanager::CONFIG_PASSWORD => $password,
+        ], $editedHost);
+    }
+
+    public function testEditedHostTestRefusesAChangedKeyBeforeAuthentication(): void {
+        $this->strict();
+        $host = $this->host();
+        $this->record($host, 'ssh-ed25519', base64_encode(Strings::packSSH2('ss', 'ssh-ed25519', random_bytes(32))));
+        $recorded = \config::byKey('hostKey::' . $host->getId(), 'sshmanager');
+
+        try {
+            // Mauvais mot de passe : si la clé n'était pas vérifiée avant, l'échec serait un refus d'authentification.
+            $this->draftOf($host, 'mot-de-passe-faux')->testConnection();
+            $this->fail('Clé différente acceptée');
+        } catch (\sshmanager_hostKeyException $e) {
+            $this->assertStringContainsString('connection refused before authentication', $e->getMessage());
+        }
+        $this->assertCount(1, $this->logMessagesContaining('Server host key changed for ', 'sshmanager', 'warning'));
+        $this->assertSame([], $this->logMessages('sshmanager', 'error'));
+        $this->assertSame($recorded, \config::byKey('hostKey::' . $host->getId(), 'sshmanager'));
+    }
+
+    public function testEditedHostTestAcceptsAChangedKeyWithAWarningByDefault(): void {
+        $host = $this->host();
+        $this->record($host, 'ssh-ed25519', base64_encode(Strings::packSSH2('ss', 'ssh-ed25519', random_bytes(32))));
+        $recorded = \config::byKey('hostKey::' . $host->getId(), 'sshmanager');
+
+        $hostKey = $this->draftOf($host, SshTestEnv::get('SSH_TEST_PASSWORD_PASS'))->testConnection();
+
+        $this->assertSame(SshTestEnv::get('SSH_TEST_HOSTKEY_FINGERPRINT'), $hostKey['fingerprint']);
+        $this->assertCount(1, $this->logMessagesContaining('new key accepted (strict host key checking disabled)', 'sshmanager', 'warning'));
+        $this->assertSame($recorded, \config::byKey('hostKey::' . $host->getId(), 'sshmanager'), 'clé enregistrée inchangée');
+    }
+
+    public function testEditedHostTestAcceptsTheRecordedKey(): void {
+        $this->strict();
+        $host = $this->host();
+        $this->record($host, 'ssh-ed25519', $this->serverKey('ssh-ed25519'));
+
+        $this->draftOf($host, SshTestEnv::get('SSH_TEST_PASSWORD_PASS'))->testConnection();
+
+        $this->assertSame([], $this->logMessages('sshmanager', 'warning'));
+    }
+
+    /**
+     * Adresse ou port modifié dans la fenêtre : la clé enregistrée est celle de l'ancienne cible, elle n'est pas comparée.
+     */
+    public function testEditedHostTestWithAnotherPortDoesNotCompareTheKey(): void {
+        $this->strict();
+        $host = $this->host();
+        $this->record($host, 'ssh-ed25519', base64_encode(Strings::packSSH2('ss', 'ssh-ed25519', random_bytes(32))));
+        $recorded = \config::byKey('hostKey::' . $host->getId(), 'sshmanager');
+        $recorded['port'] = 22;
+        \config::save('hostKey::' . $host->getId(), $recorded, 'sshmanager');
+
+        $this->draftOf($host, SshTestEnv::get('SSH_TEST_PASSWORD_PASS'))->testConnection();
+
+        $this->assertSame([], $this->logMessages('sshmanager', 'warning'));
+        $this->assertSame($recorded, \config::byKey('hostKey::' . $host->getId(), 'sshmanager'), 'clé enregistrée inchangée');
+    }
+
     public function testForgetHostKeyRecordsTheNextKey(): void {
         $host = $this->host();
         $this->record($host, 'ssh-ed25519', base64_encode(Strings::packSSH2('ss', 'ssh-ed25519', random_bytes(32))));
@@ -198,7 +268,7 @@ final class HostKeyTest extends SshManagerTestCase {
         $this->assertSame(SshTestEnv::get('SSH_TEST_HOSTKEY_FINGERPRINT'), $host->getHostKeyInfo()['fingerprint'] ?? null);
         $warnings = $this->logMessagesContaining('Server host key changed for ', 'sshmanager', 'warning');
         $this->assertCount(1, $warnings);
-        $this->assertStringContainsString('new key recorded (strict host key checking disabled)', $warnings[0]);
+        $this->assertStringContainsString('new key accepted (strict host key checking disabled)', $warnings[0]);
         $this->assertSame([], $this->logMessagesContaining('Server host key', 'sshmanager', 'error'));
 
         // Une seule alerte par changement : la connexion suivante trouve la nouvelle clé.

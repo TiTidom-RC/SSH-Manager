@@ -709,7 +709,7 @@ class sshmanager extends eqLogic {
             if ($strict) {
                 throw $this->loggedException(sshmanager_hostKeyException::class, $failureLevel, $change . '; connection refused before authentication');
             }
-            log::add(__CLASS__, 'warning', $this->logPrefix() . $change . '; new key recorded (strict host key checking disabled)');
+            log::add(__CLASS__, 'warning', $this->logPrefix() . $change . '; new key accepted (strict host key checking disabled)');
         }
         $this->recordHostKey($host, $port, $type, $key, $recorded);
     }
@@ -838,9 +838,11 @@ class sshmanager extends eqLogic {
      * comme celles d'un hôte enregistré.
      *
      * @param array<mixed> $configuration valeurs du formulaire
+     * @param ?sshmanager $editedHost hôte édité dans la fenêtre, dont la clé de serveur enregistrée est vérifiée ; null pour un ajout
      */
-    public static function draftHost(string $name, array $configuration): sshmanager_draftHost {
+    public static function draftHost(string $name, array $configuration, ?sshmanager $editedHost = null): sshmanager_draftHost {
         $host = new sshmanager_draftHost();
+        $host->_editedHost = $editedHost;
         $host->setEqType_name(__CLASS__);
         $host->setName(trim($name) !== '' ? trim($name) : 'New host');
         foreach ([self::CONFIG_AUTH_METHOD, self::CONFIG_HOST, self::CONFIG_PORT, self::CONFIG_COMMAND_TIMEOUT,
@@ -1602,12 +1604,16 @@ class sshmanager_sshClient extends SSH2 {
 
 /**
  * Hôte provisoire (sshmanager::draftHost) : test de connexion avec les valeurs saisies dans la fenêtre
- * « Ajouter / Éditer un hôte ». Il n'a pas d'ID : aucune clé de serveur n'est lue ni enregistrée (seule la signature
- * est vérifiée), et il ne peut pas être enregistré.
+ * « Ajouter / Éditer un hôte ». Il n'a pas d'ID et ne peut pas être enregistré. En édition, la clé du serveur est
+ * comparée à celle de l'hôte édité, comme pour un hôte enregistré ; en ajout, seule sa signature est vérifiée. La clé
+ * reçue n'est jamais enregistrée.
  */
 final class sshmanager_draftHost extends sshmanager {
+    /** Hôte édité ; null pour un ajout. */
+    protected ?sshmanager $_editedHost = null;
+
     protected function recordedHostKey(): ?array {
-        return null;
+        return $this->_editedHost?->recordedHostKey();
     }
 
     protected function recordHostKey(string $host, int $port, string $type, string $key, ?array $recorded): void {

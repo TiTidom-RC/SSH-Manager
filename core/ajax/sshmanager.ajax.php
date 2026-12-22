@@ -98,7 +98,15 @@ try {
         if (!is_array($configuration)) {
             throw new Exception(__('Valeurs de l\'hôte illisibles', __FILE__));
         }
-        ajax::success(sshmanagerTestConnection(sshmanager::draftHost((string) init('name'), $configuration)));
+        // Hôte édité : sa clé de serveur enregistrée est vérifiée ; ID vide pour un ajout.
+        $editedHost = null;
+        if (init('id') != '') {
+            $editedHost = eqLogic::byId(init('id'));
+            if (!($editedHost instanceof sshmanager)) {
+                throw new Exception(__('Equipement SSH introuvable', __FILE__));
+            }
+        }
+        ajax::success(sshmanagerTestConnection(sshmanager::draftHost((string) init('name'), $configuration, $editedHost)));
     }
 
     if (init('action') == 'forgetAllHostKeys') {
