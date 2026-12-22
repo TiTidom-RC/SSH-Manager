@@ -48,6 +48,11 @@ Règle commune à tous les plugins de l'auteur, notée avec son suivi dans `../D
 
 - `vendor/` est dans le dépôt (le plugin est installé sans Composer). Mise à jour d'une dépendance, depuis la racine du dépôt dans la Debian WSL : toujours avec `-W` (`--with-all-dependencies`), pour que ses propres dépendances suivent si une future version l'exige : `composer update phpseclib/phpseclib -W`. Puis la suite de tests complète.
 
+## Installation et mise à jour (`plugin_info/install.php`)
+
+- Le Core n'appelle pas `sshmanager_update()` si le plugin est désactivé. Ce qui ne dépend pas de la classe du plugin (ménage des fichiers, conversions simples) va dans `sshmanager_post_plugin_install()`, appelée à chaque installation ou mise à jour, même plugin désactivé ; elle n'utilise jamais cette classe, que le Core ne charge pas dans ce cas.
+- À la réactivation, le Core sauvegarde les équipements avant d'appeler `sshmanager_install()`, et ignore une sauvegarde refusée : l'équipement reste désactivé. Une correction des équipements se fait donc à la sauvegarde (`preSave()`, `postSave()`), pas seulement dans `sshmanager_update()`.
+
 ## Tests
 
 - PHPUnit 13, installé globalement par Composer dans la Debian WSL (`../Documentation/_docs/composer-wsl.md`, § 6). Lancement depuis PowerShell, à la racine du dépôt (WSL reprend le dossier courant) :

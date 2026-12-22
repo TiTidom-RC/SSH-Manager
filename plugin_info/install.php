@@ -36,38 +36,13 @@ function sshmanager_initDefaultConfig(): void {
     }
 }
 
-function sshmanager_install(): void {
-    // Get Plugin Version from plugin_info/info.json
-    $pluginVersion = sshmanager::getPluginVersion();
-    config::save('pluginVersion', $pluginVersion, 'sshmanager');
-
-    // Get Plugin Branch
-    $pluginBranch = sshmanager::getPluginBranch();
-    config::save('pluginBranch', $pluginBranch, 'sshmanager');
-
-    message::removeAll('sshmanager', 'install');
-    message::add('sshmanager', sprintf(__('Activation du plugin SSH Manager (version %s)', __FILE__), $pluginVersion), '', 'install');
-
-    sshmanager_initDefaultConfig();
-}
-
-function sshmanager_update(): void {
-    // Get Plugin Version from plugin_info/info.json
-    $pluginVersion = sshmanager::getPluginVersion();
-    config::save('pluginVersion', $pluginVersion, 'sshmanager');
-
-    // Get Plugin Branch
-    $pluginBranch = sshmanager::getPluginBranch();
-    config::save('pluginBranch', $pluginBranch, 'sshmanager');
-
-    if (config::byKey('disableUpdateMsg', 'sshmanager', '0') == '0') {
-        message::removeAll('sshmanager', 'update');
-        message::add('sshmanager', sprintf(__('Mise à jour du plugin SSH Manager (version %s)', __FILE__), $pluginVersion), '', 'update');
-    }
-
-    sshmanager_initDefaultConfig();
-
-    /* Ménage dans les répertoires du plugin si besoin */
+/**
+ * Ménage dans les répertoires du plugin : fichiers d'anciennes versions.
+ *
+ * Appelée par le Core après chaque installation ou mise à jour du plugin, même désactivé, avant sshmanager_install ou
+ * sshmanager_update. N'utilise pas la classe sshmanager : le Core ne la charge pas quand le plugin est désactivé.
+ */
+function sshmanager_post_plugin_install(): void {
     $pluginDir = dirname(__DIR__);
     try {
         $pathsToRemove = [
@@ -107,6 +82,38 @@ function sshmanager_update(): void {
     } catch (Exception $e) {
         log::add('sshmanager', 'warning', '[CLEANUP_KO] Cleanup failed (error: ' . $e->getMessage() . ')');
     }
+}
+
+function sshmanager_install(): void {
+    // Get Plugin Version from plugin_info/info.json
+    $pluginVersion = sshmanager::getPluginVersion();
+    config::save('pluginVersion', $pluginVersion, 'sshmanager');
+
+    // Get Plugin Branch
+    $pluginBranch = sshmanager::getPluginBranch();
+    config::save('pluginBranch', $pluginBranch, 'sshmanager');
+
+    message::removeAll('sshmanager', 'install');
+    message::add('sshmanager', sprintf(__('Activation du plugin SSH Manager (version %s)', __FILE__), $pluginVersion), '', 'install');
+
+    sshmanager_initDefaultConfig();
+}
+
+function sshmanager_update(): void {
+    // Get Plugin Version from plugin_info/info.json
+    $pluginVersion = sshmanager::getPluginVersion();
+    config::save('pluginVersion', $pluginVersion, 'sshmanager');
+
+    // Get Plugin Branch
+    $pluginBranch = sshmanager::getPluginBranch();
+    config::save('pluginBranch', $pluginBranch, 'sshmanager');
+
+    if (config::byKey('disableUpdateMsg', 'sshmanager', '0') == '0') {
+        message::removeAll('sshmanager', 'update');
+        message::add('sshmanager', sprintf(__('Mise à jour du plugin SSH Manager (version %s)', __FILE__), $pluginVersion), '', 'update');
+    }
+
+    sshmanager_initDefaultConfig();
 }
 
 function sshmanager_remove(): void {
