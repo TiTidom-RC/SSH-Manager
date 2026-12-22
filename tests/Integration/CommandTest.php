@@ -70,6 +70,20 @@ final class CommandTest extends SshManagerTestCase {
         $this->assertSame('0', $cmd->getLastValue());
     }
 
+    /**
+     * Modèle « Service Status » : l'état d'un service arrêté ou inexistant est publié comme celui d'un service actif.
+     */
+    public function testServiceStatusTemplatePublishesTheStateOfAStoppedService(): void {
+        $template = \sshmanager::getTemplateCommands()['service_status']['command'];
+
+        foreach (['ssh' => 'active', 'systemd-reboot' => 'inactive', 'sshm-inexistant' => 'inactive'] as $service => $state) {
+            $cmd = $this->command('info', 'string', str_replace('#service_name#', $service, $template), $service);
+            $cmd->refreshInfo();
+            $this->assertSame($state, $cmd->getLastValue(), $service);
+        }
+        $this->assertSame([], $this->logMessages('sshmanager', 'warning'));
+    }
+
     public function testRefreshAllInfoPublishesEachCommandOfTheBatch(): void {
         $ok = $this->command('info', 'string', 'echo un', 'premiere');
         $failing = $this->command('info', 'string', 'sshm-exit 2', 'deuxieme');
