@@ -52,9 +52,12 @@ function sshmanager_post_plugin_install(): void {
             $pluginDir . '/composer.json',
             $pluginDir . '/composer.lock',
             $pluginDir . '/CLAUDE.md',
+            $pluginDir . '/README.md',
             $pluginDir . '/phpstan.neon.dist',
             $pluginDir . '/.github',
             $pluginDir . '/.vscode',
+            $pluginDir . '/docs',
+            $pluginDir . '/tests',
             $pluginDir . '/.gitattributes',
             $pluginDir . '/.gitignore',
         ];
