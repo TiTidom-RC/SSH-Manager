@@ -629,7 +629,7 @@ public static function executeCmds(int $hostId, array $commands, ?int $timeout =
 Example:
 
 ```PHP
-$results = sshmanager::executeCmds($this->getConfiguration('host_id'), [
+$results = sshmanager::executeCmds((int) $this->getConfiguration('host_id'), [
     'uptime' => 'cat /proc/uptime',
     'load'   => 'cat /proc/loadavg',
 ]);
@@ -751,7 +751,7 @@ public static function downloadFile(int $hostId, string $remoteFile, string $loc
 Example:
 
 ```PHP
-$hostId = $this->getConfiguration('host_id');
+$hostId = (int) $this->getConfiguration('host_id');
 try {
     sshmanager::uploadFile($hostId, '/tmp/config.yaml', '/opt/my_app/config.yaml');
     $hostname = sshmanager::readFile($hostId, '/etc/hostname');

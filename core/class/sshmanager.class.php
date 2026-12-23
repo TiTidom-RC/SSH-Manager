@@ -581,14 +581,6 @@ class sshmanager extends eqLogic {
     }
 
     /**
-     * Ouvre et authentifie une nouvelle connexion.
-     *
-     * @param string $failureLevel niveau du log d'un échec de connexion, d'authentification ou de clé du serveur :
-     *   'error' par défaut (le Core en fait un message Jeedom), 'warning' pour un test de connexion, dont
-     *   l'utilisateur voit déjà le résultat ; une configuration incomplète reste en warning
-     * @throws sshmanager_exception
-     */
-    /**
      * Connexion TCP vers l'hôte, ouverte par SSH Manager (phpseclib accepte une connexion fournie) pour y activer
      * TCP_NODELAY : sans elle, chaque échange de petits paquets (ouverture d'un canal, commande, fermeture) attend
      * l'accusé de réception retardé du serveur (algorithme de Nagle), soit environ 50 ms par commande au lieu de 5 à
@@ -616,6 +608,14 @@ class sshmanager extends eqLogic {
         return [$socket, (int) ceil($remaining)];
     }
 
+    /**
+     * Ouvre et authentifie une nouvelle connexion.
+     *
+     * @param string $failureLevel niveau du log d'un échec de connexion, d'authentification ou de clé du serveur :
+     *   'error' par défaut (le Core en fait un message Jeedom), 'warning' pour un test de connexion, dont
+     *   l'utilisateur voit déjà le résultat ; une configuration incomplète reste en warning
+     * @throws sshmanager_exception
+     */
     private function openClient(bool $sftp, string $failureLevel = 'error'): SSH2 {
         [$host, $port, $commandTimeout] = $this->getConnectionData();
         [$username, $credential] = $this->getAuthenticationData($failureLevel);
@@ -1290,13 +1290,13 @@ class sshmanager extends eqLogic {
             }
         }
 
-        // Rafraîchissement à la sauvegarde : en arrière-plan (tâche cron unique, comme l'auto-rafraîchissement), pour que
+        // Rafraîchissement à la sauvegarde : en arrière-plan (tâche cron unique), pour que
         // la sauvegarde n'attende pas la connexion à l'hôte (jusqu'à 10 s s'il est injoignable, plus le temps des commandes).
         if ($this->getIsEnable() == 1 && config::byKey('refreshOnSave', 'sshmanager', '1') == '1') {
             if ($this->autoRefreshCmds() === []) {
                 log::add(__CLASS__, 'debug', $this->logPrefix('RefreshOnSave') . 'No command to refresh');
             } else {
-                utils::executeAsync(__CLASS__, 'cronEqLogic', ['SSHManager_Id' => (int) $this->getId()]);
+                utils::executeAsync(__CLASS__, 'refreshAfterSave', ['SSHManager_Id' => (int) $this->getId()]);
                 log::add(__CLASS__, 'debug', $this->logPrefix('RefreshOnSave') . 'Refresh after save started in the background');
             }
         }
@@ -1418,6 +1418,16 @@ class sshmanager extends eqLogic {
                 log::add(__CLASS__, 'debug', '[' . $eqLogic->getName() . '] Original exception: ' . $exc::class);
             }
         }
+    }
+
+    /**
+     * Rafraîchissement lancé en arrière-plan par la sauvegarde. Fonction distincte de cronEqLogic : le Core retrouve une
+     * tâche par sa fonction et ses options, et supprime celle-ci à la fin.
+     *
+     * @param array{SSHManager_Id: int} $_options options de la tâche, posées par sshmanager::postSave()
+     */
+    public static function refreshAfterSave(mixed $_options): void {
+        self::cronEqLogic($_options);
     }
 
     public function preRemove(): void {
@@ -1764,14 +1774,6 @@ class sshmanagerCmd extends cmd {
         return $stderr === ''
             ? sprintf(__('La commande SSH a échoué : code de retour %d', __FILE__), $result->exitStatus)
             : sprintf(__("La commande SSH a échoué : code de retour %d (sortie d'erreur : %s)", __FILE__), $result->exitStatus, $stderr);
-    }
-
-    public function preSave(): void {
-        //TODO : delete this function once migration is done
-        if ($this->getConfiguration('ssh-commands') != '') {
-            $this->setConfiguration('ssh-command', $this->getConfiguration('ssh-commands'));
-            $this->setConfiguration('ssh-commands', null);
-        }
     }
 
     public function postSave(): void {

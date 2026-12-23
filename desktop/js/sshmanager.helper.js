@@ -257,7 +257,6 @@
      * @param {boolean} [notifyChange] - Signale l'hôte sélectionné par un événement change s'il a changé (après l'ajout
      *   ou l'édition d'un hôte dans la fenêtre) : la page du plugin client met à jour ses boutons, et Jeedom sait qu'il
      *   reste à la sauvegarder. Jamais à l'affichage de la page, qui ne doit pas passer pour modifiée.
-     * @returns {?Promise} requête AJAX, ou null si la liste n'est pas affichée
      */
     function buildSelectHost(currentValue, notifyChange = false) {
         const selectHost = document.querySelector('.sshmanagerHelper[data-helper=list]');

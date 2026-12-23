@@ -94,6 +94,4 @@
         selectCmd.addEventListener('change', handleCommandChange);
         buildSelectCommands('');
     }
-
-    window.buildSelectCommands = buildSelectCommands;
 })();
