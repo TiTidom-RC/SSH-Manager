@@ -1153,7 +1153,7 @@ class sshmanager extends eqLogic {
             log::add(__CLASS__, 'warning', $this->logPrefix($label) . 'Connection lost during command' . $disconnectReason);
         }
 
-        return new sshmanager_commandResult($label, $status, $output, $errorOutput, $exitStatus, $duration);
+        return new sshmanager_commandResult($label, $status, $output, $errorOutput, $exitStatus, $duration, $signalSent);
     }
 
     private static function oneLine(string $text): string {
@@ -1569,6 +1569,7 @@ final readonly class sshmanager_commandResult {
      * @param string $errorOutput sortie d'erreur
      * @param ?int $exitStatus code de retour ; null si la commande ne s'est pas terminée ou si le serveur ne l'a pas transmis
      * @param float $duration durée en secondes
+     * @param bool $stopped délai dépassé et ordre d'arrêt (TERM) envoyé à la commande ; sinon, elle continue sur l'hôte
      */
     public function __construct(
         public string|int $label,
@@ -1576,7 +1577,8 @@ final readonly class sshmanager_commandResult {
         public string $output,
         public string $errorOutput,
         public ?int $exitStatus,
-        public float $duration
+        public float $duration,
+        public bool $stopped = false
     ) {
     }
 
@@ -1767,7 +1769,9 @@ class sshmanagerCmd extends cmd {
         $stderr = self::stderrExcerpt($result);
         switch ($result->status) {
             case sshmanager_commandStatus::TimedOut:
-                return __('La commande SSH a échoué : délai dépassé', __FILE__);
+                return $result->stopped
+                    ? __('Timeout dépassé : la commande SSH a été arrêtée', __FILE__)
+                    : __("Timeout dépassé : la commande SSH continue sur l'équipement distant", __FILE__);
             case sshmanager_commandStatus::ConnectionLost:
                 return __('La commande SSH a échoué : connexion perdue', __FILE__);
             case sshmanager_commandStatus::Rejected:

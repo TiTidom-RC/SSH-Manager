@@ -104,7 +104,9 @@ final class TimeoutTest extends SshManagerTestCase {
     public function testTimedOutCommandIsStoppedOnTheHost(): void {
         $duration = random_int(700, 799);
 
-        $this->assertSame(\sshmanager_commandStatus::TimedOut, $this->runCommand($this->host, "sleep $duration; echo fin", timeout: 1)->status);
+        $result = $this->runCommand($this->host, "sleep $duration; echo fin", timeout: 1);
+        $this->assertSame(\sshmanager_commandStatus::TimedOut, $result->status);
+        $this->assertTrue($result->stopped);
 
         $this->assertSame('', $this->remainingProcesses($this->host, "sleep $duration"));
     }
@@ -150,10 +152,39 @@ final class TimeoutTest extends SshManagerTestCase {
         $result = $this->runCommand($this->host, "trap '' PIPE; for i in 1 2 3 4 5 6; do echo \$i; sleep 0.5; done; echo fin > $file", timeout: 1);
 
         $this->assertSame(\sshmanager_commandStatus::TimedOut, $result->status);
+        $this->assertFalse($result->stopped);
         $this->assertSame(
             ['[' . $this->host->getName() . '][commande] Timeout of 1 s exceeded, command left running'],
             $this->logMessages('sshmanager', 'warning')
         );
         $this->assertSame('fin', $this->runCommand($this->host, "sleep 3; cat $file; rm -f $file", timeout: 6)->output);
+    }
+
+    /**
+     * Message affiché par Jeedom : dit si la commande a été arrêtée ou si elle continue.
+     */
+    public function testMessageTellsWhetherTheCommandContinues(): void {
+        $cmd = new \sshmanagerCmd();
+        $cmd->setName('attente');
+        $cmd->setEqLogic_id($this->host->getId());
+        $cmd->setType('action');
+        $cmd->setSubType('other');
+        $cmd->setConfiguration('ssh-command', 'sleep 600');
+        $cmd->save();
+        $messages = [];
+
+        foreach (['1', '0'] as $stop) {
+            $this->host->setConfiguration(\sshmanager::CONFIG_STOP_ON_TIMEOUT, $stop);
+            try {
+                $cmd->execute();
+            } catch (\Exception $e) {
+                $messages[] = $e->getMessage();
+            }
+        }
+
+        $this->assertSame([
+            'Timeout dépassé : la commande SSH a été arrêtée',
+            "Timeout dépassé : la commande SSH continue sur l'équipement distant",
+        ], $messages);
     }
 }

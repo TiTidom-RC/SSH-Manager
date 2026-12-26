@@ -659,6 +659,7 @@ Each result is a read-only `sshmanager_commandResult`:
 | `errorOutput` | `string` | error output, separate from the standard output |
 | `exitStatus` | `?int` | exit status; `null` if the command did not complete, was stopped by a signal, or if the server did not send it |
 | `duration` | `float` | duration in seconds |
+| `stopped` | `bool` | with `TimedOut` only: `true` if the TERM signal was sent to the command (*Arrêt forcé au timeout* checked on the host), `false` if the command was left running |
 
 `isSuccess()` returns `true` when the command completed with exit status 0.
 
