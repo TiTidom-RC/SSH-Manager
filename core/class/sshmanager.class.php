@@ -50,6 +50,8 @@ class sshmanager extends eqLogic {
     const CONFIG_PORT = 'port';
     /** Délai de chaque commande et de chaque échange d'un transfert SFTP, en secondes. */
     const CONFIG_COMMAND_TIMEOUT = 'timeout';
+    /** « Arrêt forcé au timeout » : 1 pour arrêter sur l'hôte une commande qui dépasse son délai. */
+    const CONFIG_STOP_ON_TIMEOUT = 'stop-on-timeout';
 
     const AUTH_METHOD_PASSWORD = 'password';
     const AUTH_METHOD_SSH_KEY = 'ssh-key';
@@ -71,6 +73,7 @@ class sshmanager extends eqLogic {
         'CONFIG_HOST' => self::CONFIG_HOST,
         'CONFIG_PORT' => self::CONFIG_PORT,
         'CONFIG_COMMAND_TIMEOUT' => self::CONFIG_COMMAND_TIMEOUT,
+        'CONFIG_STOP_ON_TIMEOUT' => self::CONFIG_STOP_ON_TIMEOUT,
         'AUTH_METHOD_PASSWORD' => self::AUTH_METHOD_PASSWORD,
         'AUTH_METHOD_SSH_KEY' => self::AUTH_METHOD_SSH_KEY,
     ];
@@ -1118,10 +1121,11 @@ class sshmanager extends eqLogic {
         $errorOutput = $ssh->getStdError();
         $disconnectReason = self::serverDisconnectReason($ssh);
 
-        // Délai dépassé : la commande est arrêtée sur l'hôte par un signal envoyé sur son canal, avant la fermeture de
-        // la connexion (fermer la connexion seule ne l'arrête pas).
+        // Délai dépassé, « Arrêt forcé au timeout » coché : la commande est arrêtée sur l'hôte par un signal envoyé
+        // sur son canal, avant la fermeture de la connexion. Fermer la connexion seule ne l'arrête pas : sans l'option, elle
+        // continue (une mise à jour du système coupée laisserait des paquets à moitié installés).
         $signalSent = false;
-        if ($status === sshmanager_commandStatus::TimedOut && $ssh instanceof sshmanager_sshClient) {
+        if ($status === sshmanager_commandStatus::TimedOut && $ssh instanceof sshmanager_sshClient && $this->getConfiguration(self::CONFIG_STOP_ON_TIMEOUT, '0') == '1') {
             try {
                 $signalSent = $ssh->sendSignal('TERM');
             } catch (\RuntimeException $e) {
@@ -1144,7 +1148,7 @@ class sshmanager extends eqLogic {
             log::add(__CLASS__, 'debug', $this->logPrefix($label) . 'Stderr: ' . self::oneLine($errorOutput));
         }
         if ($status === sshmanager_commandStatus::TimedOut) {
-            log::add(__CLASS__, 'warning', $this->logPrefix($label) . sprintf($signalSent ? 'Timeout of %d s exceeded, TERM signal sent to the command' : 'Timeout of %d s exceeded, command abandoned', $timeout));
+            log::add(__CLASS__, 'warning', $this->logPrefix($label) . sprintf($signalSent ? 'Timeout of %d s exceeded, TERM signal sent to the command' : 'Timeout of %d s exceeded, command left running', $timeout));
         } elseif ($status === sshmanager_commandStatus::ConnectionLost) {
             log::add(__CLASS__, 'warning', $this->logPrefix($label) . 'Connection lost during command' . $disconnectReason);
         }

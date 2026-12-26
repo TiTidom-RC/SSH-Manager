@@ -9,8 +9,9 @@ use SshManager\Tests\Support\SshTestEnv;
 /**
  * Délai dépassé pendant une commande : résultat « délai dépassé » avec la sortie reçue, au bout du délai
  * (la connexion est fermée tout de suite, sans attendre la fermeture du canal), et la commande suivante ouvre
- * une nouvelle connexion. Avant la fermeture, un signal TERM est envoyé sur le canal de la commande : le serveur
- * arrête tout son groupe de processus sur l'hôte.
+ * une nouvelle connexion. Avec « Arrêt forcé au timeout » coché sur l'équipement, un signal TERM est envoyé avant la fermeture sur le
+ * canal de la commande : le serveur arrête tout son groupe de processus sur l'hôte. Sans elle (par défaut), la commande
+ * continue.
  */
 final class TimeoutTest extends SshManagerTestCase {
     private const TIMEOUT = 2;
@@ -22,6 +23,7 @@ final class TimeoutTest extends SshManagerTestCase {
         $this->requireSshTarget();
         $this->host = HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_PASS'), SshTestEnv::get('SSH_TEST_PASSWORD_PASS'), [
             \sshmanager::CONFIG_COMMAND_TIMEOUT => (string) self::TIMEOUT,
+            \sshmanager::CONFIG_STOP_ON_TIMEOUT => '1',
         ]);
         \sshmanager::checkConnection($this->host->getId());
     }
@@ -131,12 +133,27 @@ final class TimeoutTest extends SshManagerTestCase {
 
     public function testCommandRunWithSudoIsStoppedToo(): void {
         $duration = random_int(900, 999);
-        $sudoHost = HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_SUDO'), SshTestEnv::get('SSH_TEST_PASSWORD_SUDO'));
+        $sudoHost = HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_SUDO'), SshTestEnv::get('SSH_TEST_PASSWORD_SUDO'), [\sshmanager::CONFIG_STOP_ON_TIMEOUT => '1']);
 
         // sudo tourne en root, mais garde l'utilisateur comme utilisateur réel et relaie le signal à sa commande.
         $result = \sshmanager::executeCmds($sudoHost->getId(), ['sudo' => "echo #password# | sudo -S -p '' sleep $duration"], timeout: 1, placeholders: true)['sudo'];
 
         $this->assertSame(\sshmanager_commandStatus::TimedOut, $result->status);
         $this->assertSame('', $this->remainingProcesses($sudoHost, "sleep $duration"));
+    }
+
+    public function testCommandIsLeftRunningWithoutTheOption(): void {
+        $this->host->setConfiguration(\sshmanager::CONFIG_STOP_ON_TIMEOUT, '');
+        $file = '/tmp/sshm-left-' . bin2hex(random_bytes(4));
+
+        // Commande qui écrit encore sur sa sortie après la fermeture de la connexion, comme une mise à jour du système
+        $result = $this->runCommand($this->host, "trap '' PIPE; for i in 1 2 3 4 5 6; do echo \$i; sleep 0.5; done; echo fin > $file", timeout: 1);
+
+        $this->assertSame(\sshmanager_commandStatus::TimedOut, $result->status);
+        $this->assertSame(
+            ['[' . $this->host->getName() . '][commande] Timeout of 1 s exceeded, command left running'],
+            $this->logMessages('sshmanager', 'warning')
+        );
+        $this->assertSame('fin', $this->runCommand($this->host, "sleep 3; cat $file; rm -f $file", timeout: 6)->output);
     }
 }

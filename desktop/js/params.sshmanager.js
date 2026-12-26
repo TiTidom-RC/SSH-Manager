@@ -51,9 +51,8 @@
     /**
      * Affiche les champs de la méthode d'authentification choisie (mot de passe ou clé SSH).
      * @param {string|Event} eventOrValue - Méthode, ou événement de la liste des méthodes
-     * @param {ParentNode} [root] - Formulaire concerné ; par défaut, celui de la liste ou la page
      */
-    function handleAuthMethodChange(eventOrValue, root) {
+    function handleAuthMethodChange(eventOrValue) {
         let selectedMethod = '';
         let select = null;
         if (typeof eventOrValue === 'string') {
@@ -62,7 +61,7 @@
             select = eventOrValue?.target || eventOrValue?.currentTarget || null;
             selectedMethod = select?.value || '';
         }
-        const form = root || formOf(select);
+        const form = formOf(select);
         if (!selectedMethod) {
             selectedMethod = form.querySelector(SELECTORS.AUTH_METHOD)?.value || '';
         }
@@ -139,6 +138,6 @@
         }
     });
 
-    // Appelée par sshmanager.js (affichage d'un équipement) et sshmanager.helper.js (fenêtre d'un hôte)
+    // Appelée par sshmanager.js (affichage d'un équipement)
     window.handleAuthMethodChange = handleAuthMethodChange;
 })();
