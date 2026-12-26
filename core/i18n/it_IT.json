@@ -30,11 +30,12 @@
         "La commande SSH a échoué : code de retour %d": "Il comando SSH non è andato a buon fine: codice di ritorno %d",
         "La commande SSH a échoué : code de retour %d (sortie d'erreur : %s)": "Il comando SSH non è andato a buon fine: codice di ritorno %d (messaggio di errore: %s)",
         "La commande SSH a échoué : connexion perdue": "Il comando SSH non è andato a buon fine: connessione persa",
-        "La commande SSH a échoué : délai dépassé": "Il comando SSH non è andato a buon fine: tempo di attesa superato",
         "La commande SSH a échoué : terminée sans code de retour": "Il comando SSH non è andato a buon fine: terminato senza codice di ritorno",
         "La commande SSH a échoué : terminée sans code de retour (sortie d'erreur : %s)": "Il comando SSH non è andato a buon fine: terminato senza codice di ritorno (messaggio di errore: %s)",
         "La commande SSH a été refusée, sans être lancée (voir le log du plugin)": "Il comando SSH è stato rifiutato senza essere stato eseguito (vedere il log del plugin)",
-        "Rafraichir": "Aggiornare"
+        "Rafraichir": "Aggiornare",
+        "Timeout dépassé : la commande SSH a été arrêtée": "Timeout superato: il comando SSH è stato interrotto",
+        "Timeout dépassé : la commande SSH continue sur l'équipement distant": "Timeout superato: il comando SSH continua sul dispositivo remoto"
     },
     "plugins\/sshmanager\/desktop\/js\/mod.commands.js": {
         "Sélectionner une commande": "Selezionare un comando"
@@ -154,6 +155,8 @@
     },
     "plugins\/sshmanager\/desktop\/php\/params.sshmanager.inc.php": {
         "Adresse IP ou nom de l'hôte": "Indirizzo IP o nome host",
+        "Arrêt forcé au timeout": "Arresto forzato per timeout",
+        "Case cochée : chaque commande qui dépasse le timeout est arrêtée sur l'équipement distant. Attention : une commande longue, comme une mise à jour du système, serait coupée en cours de route<br\/>Case décochée : Jeedom n'attend plus, mais la commande continue": "Casella selezionata: ogni comando che supera il timeout viene interrotto sul dispositivo remoto. Attenzione: un comando di lunga durata, come un aggiornamento del sistema, verrebbe interrotto prima del completamento<br\/>Casella deselezionata: Jeedom non attende più, ma il comando prosegue",
         "Cliquez ici pour formater la clé SSH en blocs de 64 caractères": "Fare clic qui per formattare la chiave SSH in blocchi di 64 caratteri",
         "Clé SSH": "Chiave SSH",
         "Durée maximale (en secondes) de chaque commande. Nombre entier, au moins 1<br\/>Laisser vide pour la valeur par défaut (30 s, recommandé)": "Durata massima (in secondi) di ogni comando. Numero intero, almeno 1<br\/>Lasciare vuoto per il valore predefinito (30 s, consigliato)",
