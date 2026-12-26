@@ -30,11 +30,12 @@
         "La commande SSH a échoué : code de retour %d": "Der SSH-Befehl ist fehlgeschlagen: Rückgabecode %d",
         "La commande SSH a échoué : code de retour %d (sortie d'erreur : %s)": "Der SSH-Befehl ist fehlgeschlagen: Rückgabecode %d (Fehlerausgabe: %s)",
         "La commande SSH a échoué : connexion perdue": "Der SSH-Befehl ist fehlgeschlagen: Verbindung unterbrochen",
-        "La commande SSH a échoué : délai dépassé": "Der SSH-Befehl ist fehlgeschlagen: Zeitüberschreitung",
         "La commande SSH a échoué : terminée sans code de retour": "Der SSH-Befehl ist fehlgeschlagen: ohne Rückgabewert beendet",
         "La commande SSH a échoué : terminée sans code de retour (sortie d'erreur : %s)": "Der SSH-Befehl ist fehlgeschlagen: ohne Rückgabewert beendet (Fehlerausgabe: %s)",
         "La commande SSH a été refusée, sans être lancée (voir le log du plugin)": "Der SSH-Befehl wurde abgelehnt, ohne dass er ausgeführt wurde (siehe Protokoll des Plugins)",
-        "Rafraichir": "Aktualisieren Sie"
+        "Rafraichir": "Aktualisieren Sie",
+        "Timeout dépassé : la commande SSH a été arrêtée": "Zeitlimit überschritten: Der SSH-Befehl wurde abgebrochen",
+        "Timeout dépassé : la commande SSH continue sur l'équipement distant": "Zeitlimit überschritten: Der SSH-Befehl wird auf dem Remote-Gerät fortgesetzt"
     },
     "plugins\/sshmanager\/desktop\/js\/mod.commands.js": {
         "Sélectionner une commande": "Einen Befehl auswählen"
@@ -154,6 +155,8 @@
     },
     "plugins\/sshmanager\/desktop\/php\/params.sshmanager.inc.php": {
         "Adresse IP ou nom de l'hôte": "IP-Adresse oder Hostname",
+        "Arrêt forcé au timeout": "Erzwungener Abbruch nach Zeitüberschreitung",
+        "Case cochée : chaque commande qui dépasse le timeout est arrêtée sur l'équipement distant. Attention : une commande longue, comme une mise à jour du système, serait coupée en cours de route<br\/>Case décochée : Jeedom n'attend plus, mais la commande continue": "Kästchen angekreuzt: Jeder Befehl, der das Timeout überschreitet, wird auf dem Remote-Gerät abgebrochen. Achtung: Ein langwieriger Befehl, wie beispielsweise ein System-Update, würde dabei unterbrochen werden<br\/>Kästchen nicht angekreuzt: Jeedom wartet nicht mehr, aber der Befehl wird fortgesetzt",
         "Cliquez ici pour formater la clé SSH en blocs de 64 caractères": "Klicken Sie hier, um den SSH-Schlüssel in Blöcken von 64 Zeichen zu formatieren",
         "Clé SSH": "SSH-Schlüssel",
         "Durée maximale (en secondes) de chaque commande. Nombre entier, au moins 1<br\/>Laisser vide pour la valeur par défaut (30 s, recommandé)": "Maximale Dauer (in Sekunden) jedes Befehls. Ganzzahl, mindestens 1<br\/>Leer lassen für den Standardwert (30 s, empfohlen)",

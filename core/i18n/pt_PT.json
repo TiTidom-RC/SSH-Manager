@@ -30,11 +30,12 @@
         "La commande SSH a échoué : code de retour %d": "O comando SSH falhou: código de retorno %d",
         "La commande SSH a échoué : code de retour %d (sortie d'erreur : %s)": "O comando SSH falhou: código de retorno %d (saída de erro: %s)",
         "La commande SSH a échoué : connexion perdue": "O comando SSH falhou: ligação perdida",
-        "La commande SSH a échoué : délai dépassé": "O comando SSH falhou: tempo de espera excedido",
         "La commande SSH a échoué : terminée sans code de retour": "O comando SSH falhou: terminou sem código de retorno",
         "La commande SSH a échoué : terminée sans code de retour (sortie d'erreur : %s)": "O comando SSH falhou: terminou sem código de retorno (saída de erro: %s)",
         "La commande SSH a été refusée, sans être lancée (voir le log du plugin)": "O comando SSH foi recusado, sem ter sido executado (ver o registo do plugin)",
-        "Rafraichir": "Atualizar"
+        "Rafraichir": "Atualizar",
+        "Timeout dépassé : la commande SSH a été arrêtée": "Tempo limite excedido: o comando SSH foi interrompido",
+        "Timeout dépassé : la commande SSH continue sur l'équipement distant": "Tempo limite excedido: o comando SSH continua no equipamento remoto"
     },
     "plugins\/sshmanager\/desktop\/js\/mod.commands.js": {
         "Sélectionner une commande": "Selecionar um comando"
@@ -154,6 +155,8 @@
     },
     "plugins\/sshmanager\/desktop\/php\/params.sshmanager.inc.php": {
         "Adresse IP ou nom de l'hôte": "Endereço IP ou nome do anfitrião",
+        "Arrêt forcé au timeout": "Paragem forçada por tempo limite",
+        "Case cochée : chaque commande qui dépasse le timeout est arrêtée sur l'équipement distant. Attention : une commande longue, comme une mise à jour du système, serait coupée en cours de route<br\/>Case décochée : Jeedom n'attend plus, mais la commande continue": "Caixa marcada: cada comando que exceda o tempo limite é interrompido no equipamento remoto. Atenção: um comando demorado, como uma atualização do sistema, seria interrompido a meio do processo<br\/>Caixa desmarcada: o Jeedom deixa de esperar, mas o comando continua",
         "Cliquez ici pour formater la clé SSH en blocs de 64 caractères": "Clique aqui para formatar a chave SSH em blocos de 64 caracteres",
         "Clé SSH": "Chave SSH",
         "Durée maximale (en secondes) de chaque commande. Nombre entier, au moins 1<br\/>Laisser vide pour la valeur par défaut (30 s, recommandé)": "Duração máxima (em segundos) de cada comando. Número inteiro, pelo menos 1<br\/>Deixe em branco para utilizar o valor predefinido (30 s, recomendado)",

@@ -30,11 +30,12 @@
         "La commande SSH a échoué : code de retour %d": "The SSH command failed: return code %d",
         "La commande SSH a échoué : code de retour %d (sortie d'erreur : %s)": "The SSH command failed: return code %d (error output: %s)",
         "La commande SSH a échoué : connexion perdue": "The SSH command failed: connection lost",
-        "La commande SSH a échoué : délai dépassé": "The SSH command failed: timeout",
         "La commande SSH a échoué : terminée sans code de retour": "The SSH command failed: terminated without a return code",
         "La commande SSH a échoué : terminée sans code de retour (sortie d'erreur : %s)": "The SSH command failed: terminated without a return code (error output: %s)",
         "La commande SSH a été refusée, sans être lancée (voir le log du plugin)": "The SSH command was rejected without being executed (see the plugin log)",
-        "Rafraichir": "Refresh"
+        "Rafraichir": "Refresh",
+        "Timeout dépassé : la commande SSH a été arrêtée": "Timeout exceeded: the SSH command has been terminated",
+        "Timeout dépassé : la commande SSH continue sur l'équipement distant": "Timeout exceeded: the SSH command continues on the remote device"
     },
     "plugins\/sshmanager\/desktop\/js\/mod.commands.js": {
         "Sélectionner une commande": "Select a command"
@@ -154,6 +155,8 @@
     },
     "plugins\/sshmanager\/desktop\/php\/params.sshmanager.inc.php": {
         "Adresse IP ou nom de l'hôte": "IP address or host name",
+        "Arrêt forcé au timeout": "Forced shutdown due to timeout",
+        "Case cochée : chaque commande qui dépasse le timeout est arrêtée sur l'équipement distant. Attention : une commande longue, comme une mise à jour du système, serait coupée en cours de route<br\/>Case décochée : Jeedom n'attend plus, mais la commande continue": "Checkbox selected: Any command that exceeds the timeout is stopped on the remote device. Warning: A long-running command, such as a system update, would be cut off midway<BR\/>Checkbox unselected: Jeedom no longer waits, but the command continues",
         "Cliquez ici pour formater la clé SSH en blocs de 64 caractères": "Click here to format the SSH key into 64-character blocks",
         "Clé SSH": "SSH key",
         "Durée maximale (en secondes) de chaque commande. Nombre entier, au moins 1<br\/>Laisser vide pour la valeur par défaut (30 s, recommandé)": "Maximum duration (in seconds) of each command. Integer, at least 1<BR\/>Leave blank for the default value (30 s, recommended)",
