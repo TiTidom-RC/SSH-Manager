@@ -155,7 +155,7 @@
     },
     "plugins\/sshmanager\/desktop\/php\/params.sshmanager.inc.php": {
         "Adresse IP ou nom de l'hôte": "Indirizzo IP o nome host",
-        "Arrêt forcé au timeout": "Arresto forzato per timeout",
+        "Arrêt forcé au timeout": "Interruzione forzata per timeout",
         "Case cochée : chaque commande qui dépasse le timeout est arrêtée sur l'équipement distant. Attention : une commande longue, comme une mise à jour du système, serait coupée en cours de route<br\/>Case décochée : Jeedom n'attend plus, mais la commande continue": "Casella selezionata: ogni comando che supera il timeout viene interrotto sul dispositivo remoto. Attenzione: un comando di lunga durata, come un aggiornamento del sistema, verrebbe interrotto prima del completamento<br\/>Casella deselezionata: Jeedom non attende più, ma il comando prosegue",
         "Cliquez ici pour formater la clé SSH en blocs de 64 caractères": "Fare clic qui per formattare la chiave SSH in blocchi di 64 caratteri",
         "Clé SSH": "Chiave SSH",
