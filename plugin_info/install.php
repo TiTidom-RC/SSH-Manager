@@ -19,7 +19,7 @@
 require_once __DIR__ . '/../../../core/php/core.inc.php';
 
 /**
- * Valeurs par défaut de la configuration du plugin, écrites seulement si la clé est vide.
+ * Valeurs par défaut de la configuration du plugin et de ses équipements, écrites seulement si la clé est vide.
  * Appelée à l'installation et à la mise à jour.
  */
 function sshmanager_initDefaultConfig(): void {
@@ -32,6 +32,17 @@ function sshmanager_initDefaultConfig(): void {
     foreach ($defaults as $key => $value) {
         if (config::byKey($key, 'sshmanager') == '') {
             config::save($key, $value, 'sshmanager');
+        }
+    }
+    foreach (eqLogic::byType('sshmanager') as $host) {
+        if ($host->getConfiguration(sshmanager::CONFIG_STOP_ON_TIMEOUT) != '') {
+            continue;
+        }
+        try {
+            $host->setConfiguration(sshmanager::CONFIG_STOP_ON_TIMEOUT, '0');
+            $host->save(true); // enregistrement seul : pas de rafraîchissement des valeurs, donc pas de connexion SSH
+        } catch (\Throwable $e) {
+            log::add('sshmanager', 'warning', '[' . $host->getName() . '] Default value not saved (error: ' . $e->getMessage() . ')');
         }
     }
 }

@@ -1235,6 +1235,9 @@ class sshmanager extends eqLogic {
         if ($this->getConfiguration(self::CONFIG_AUTH_METHOD) == '') {
             $this->setConfiguration(self::CONFIG_AUTH_METHOD, self::DEFAULT_AUTH_METHOD);
         }
+        if ($this->getConfiguration(self::CONFIG_STOP_ON_TIMEOUT) == '') {
+            $this->setConfiguration(self::CONFIG_STOP_ON_TIMEOUT, '0');
+        }
     }
 
     public function postSave(): void {
