@@ -49,6 +49,11 @@ $eqLogics = eqLogic::byType($plugin->getId());
                         <br>
                         <span style="color:var(--txt-color)">{{Configuration}}</span>
                     </div>
+                    <div class="cursor pluginAction logoSecondary" data-action="openHostKeys">
+                        <i class="fas fa-key"></i>
+                        <br>
+                        <span style="color:var(--txt-color)">{{Clés des serveurs}}</span>
+                    </div>
                     <div class="cursor pluginAction logoSecondary" data-action="openLocation" data-location="<?= $plugin->getDocumentation() ?>">
                         <i class="fas fa-book icon_blue"></i>
                         <br>
@@ -162,7 +167,9 @@ $eqLogics = eqLogic::byType($plugin->getId());
                                 </div>
                             </div>
 
-                            <legend><i class="fas fa-cogs"></i> {{Paramètres spécifiques}}</legend>
+                            <legend><i class="fas fa-cogs"></i> {{Paramètres spécifiques}}
+                                <a class="btn btn-info btn-xs tooltips" id="bt_sshmanagerTestConnection" style="margin-left:8px;vertical-align:middle;" title="{{Tester la connexion : ouvre une connexion SSH avec la configuration enregistrée de l'équipement, puis la ferme. La clé du serveur est enregistrée à la première connexion}}"><i class="fas fa-plug"></i></a>
+                            </legend>
                             <?php include_file('desktop', 'params.sshmanager.inc', 'php', 'sshmanager'); ?>
 
                             <div class="form-group">

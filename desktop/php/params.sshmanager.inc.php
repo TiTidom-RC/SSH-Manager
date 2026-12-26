@@ -26,7 +26,6 @@ require_once __DIR__  . '/../../../../core/php/core.inc.php';
         <select id="pwdorkey" class="eqLogicAttr form-control" data-l1key="configuration" data-l2key="<?= sshmanager::CONFIG_AUTH_METHOD ?>">
             <option value="<?= sshmanager::AUTH_METHOD_PASSWORD ?>" selected>{{Mot de Passe}}</option>
             <option value="<?= sshmanager::AUTH_METHOD_SSH_KEY ?>">{{Clé SSH}}</option>
-            <option value="<?= sshmanager::AUTH_METHOD_AGENT ?>" hidden>{{Agent (non-supporté)}}</option>
         </select>
     </div>
 </div>
@@ -48,11 +47,11 @@ require_once __DIR__  . '/../../../../core/php/core.inc.php';
     </div>
 </div>
 <div class="form-group">
-    <label class="col-md-4 control-label">{{Timeout SSH}}
-        <sup><i class="fas fa-question-circle tooltips" title="{{Durée maximale (en secondes) avant expiration de la connexion SSH<br/>Laisser vide pour utiliser le timeout par défaut (recommandé)}}"></i></sup>
+    <label class="col-md-4 control-label">{{Timeout}}
+        <sup><i class="fas fa-question-circle tooltips" title="{{Durée maximale (en secondes) de chaque commande. Nombre entier, au moins 1<br/>Laisser vide pour la valeur par défaut (30 s, recommandé)}}"></i></sup>
     </label>
     <div class="col-md-6">
-        <input class="eqLogicAttr form-control" data-l1key="configuration" data-l2key="<?= sshmanager::CONFIG_TIMEOUT ?>" type="text" placeholder="<?= sshmanager::DEFAULT_TIMEOUT ?>" />
+        <input class="eqLogicAttr form-control" data-l1key="configuration" data-l2key="<?= sshmanager::CONFIG_COMMAND_TIMEOUT ?>" type="text" placeholder="<?= sshmanager::DEFAULT_COMMAND_TIMEOUT ?>" />
     </div>
 </div>
 <div class="form-group">
