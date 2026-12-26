@@ -131,7 +131,9 @@ try {
             throw new Exception(__('Equipement SSH introuvable', __FILE__));
         }
         $usage = $eqLogic->getHostUsage();
-        $button = fn(string $href, string $class, string $label): string => '<a href="' . $href . '" class="btn btn-xs ' . $class . '">' . $label . '</a>';
+        // Nom affiché en texte : le Core enregistre sans les nettoyer ceux des vues, designs et interactions.
+        // $isHtml : libellé déjà mis en forme par le Core (équipement, avec la couleur et l'icône de sa pièce).
+        $button = fn(string $href, string $class, string $label, bool $isHtml = false): string => '<a href="' . $href . '" class="btn btn-xs ' . $class . '">' . ($isHtml ? $label : htmlspecialchars($label)) . '</a>';
         $groups = [];
 
         foreach ($usage['eqLogic'] as $usedBy) {
@@ -142,7 +144,7 @@ try {
             } catch (Exception) {
                 // Plugin introuvable (désinstallé) : l'équipement est affiché sans son icône.
             }
-            $groups[__('Equipement(s)', __FILE__)][] = $line . $button($usedBy->getLinkToConfiguration(), $usedBy->getIsEnable() == 1 ? 'btn-info' : 'btn-secondary', $usedBy->getHumanName(true));
+            $groups[__('Equipement(s)', __FILE__)][] = $line . $button($usedBy->getLinkToConfiguration(), $usedBy->getIsEnable() == 1 ? 'btn-info' : 'btn-secondary', $usedBy->getHumanName(true), true);
         }
         foreach ($usage['cmd'] as $usedBy) {
             $cmdEqLogic = $usedBy->getEqLogic();
