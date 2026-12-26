@@ -55,6 +55,14 @@ require_once __DIR__  . '/../../../../core/php/core.inc.php';
     </div>
 </div>
 <div class="form-group">
+    <label class="col-md-4 control-label">{{Arrêt forcé au timeout}}
+        <sup><i class="fas fa-question-circle tooltips" title="{{Case cochée : chaque commande qui dépasse le timeout est arrêtée sur l'équipement distant. Attention : une commande longue, comme une mise à jour du système, serait coupée en cours de route<br/>Case décochée : Jeedom n'attend plus, mais la commande continue}}"></i></sup>
+    </label>
+    <div class="col-md-6">
+        <input type="checkbox" class="eqLogicAttr" data-l1key="configuration" data-l2key="<?= sshmanager::CONFIG_STOP_ON_TIMEOUT ?>" />
+    </div>
+</div>
+<div class="form-group">
     <label class="col-md-4 control-label">{{Identifiant}}</label>
     <div class="col-md-6">
         <input class="eqLogicAttr form-control" data-l1key="configuration" data-l2key="<?= sshmanager::CONFIG_USERNAME ?>" type="text" autocomplete="off" placeholder="{{Saisir le nom d'utilisateur}}" />

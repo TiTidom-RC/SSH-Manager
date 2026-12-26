@@ -34,6 +34,7 @@
         host: window.CONFIG_HOST || 'host',
         port: window.CONFIG_PORT || 'port',
         timeout: window.CONFIG_COMMAND_TIMEOUT || 'timeout',
+        stopOnTimeout: window.CONFIG_STOP_ON_TIMEOUT || 'stop-on-timeout',
         username: window.CONFIG_USERNAME || 'username',
         password: window.CONFIG_PASSWORD || 'password',
         sshKey: window.CONFIG_SSH_KEY || 'ssh-key',
@@ -58,7 +59,7 @@
      * Ouvre la fenêtre d'édition de l'hôte sélectionné dans la liste.
      */
     function editSelectedHost() {
-        const hostId = document.querySelector('.sshmanagerHelper[data-helper=list]')?.value;
+        const hostId = document.querySelector('.sshmanagerHelper[data-helper=list]')?.jeeValue();
         if (!hostId) {
             jeedomUtils.showAlert({ title: 'SSH Manager', message: '{{Veuillez sélectionner un hôte SSH}}', level: 'warning' });
             return;
@@ -90,19 +91,13 @@
     function fillModalFields(content, hostData) {
         const keys = config();
         const configuration = hostData.configuration || {};
-        const setValue = (selector, value) => {
-            const input = content.querySelector(selector);
-            if (input) input.value = value ?? '';
-        };
+        const setValue = (selector, value) => content.querySelector(selector)?.jeeValue(value ?? '');
         setValue('.eqLogicAttr[data-l1key="id"]', hostData.id);
         setValue('.eqLogicAttr[data-l1key="name"]', hostData.name);
         const authMethod = configuration[keys.authMethod] || keys.defaultAuthMethod;
         setValue(`.eqLogicAttr[data-l2key="${keys.authMethod}"]`, authMethod);
-        for (const key of [keys.host, keys.port, keys.timeout, keys.username, keys.password, keys.sshKey, keys.passphrase]) {
+        for (const key of [keys.host, keys.port, keys.timeout, keys.stopOnTimeout, keys.username, keys.password, keys.sshKey, keys.passphrase]) {
             setValue(`.eqLogicAttr[data-l2key="${key}"]`, configuration[key]);
-        }
-        if (typeof window.handleAuthMethodChange === 'function') {
-            window.handleAuthMethodChange(authMethod, content);
         }
     }
 
@@ -113,9 +108,9 @@
      */
     function modalValues(content) {
         const keys = config();
-        const value = (selector) => content.querySelector(selector)?.value ?? '';
+        const value = (selector) => content.querySelector(selector)?.jeeValue() ?? '';
         const configuration = {};
-        for (const key of [keys.authMethod, keys.host, keys.port, keys.timeout, keys.username, keys.password, keys.sshKey, keys.passphrase]) {
+        for (const key of [keys.authMethod, keys.host, keys.port, keys.timeout, keys.stopOnTimeout, keys.username, keys.password, keys.sshKey, keys.passphrase]) {
             configuration[key] = value(`.eqLogicAttr[data-l2key="${key}"]`);
         }
         return { name: value('.eqLogicAttr[data-l1key="name"]'), configuration: configuration };
@@ -131,7 +126,7 @@
         const content = jeeDialog.get('#' + MODAL_ID, 'content');
         if (!content || button.classList.contains('disabled')) return;
         const values = modalValues(content);
-        const id = content.querySelector('.eqLogicAttr[data-l1key="id"]')?.value ?? '';
+        const id = content.querySelector('.eqLogicAttr[data-l1key="id"]')?.jeeValue() ?? '';
         const icon = button.querySelector('i');
         button.classList.add('disabled');
         icon?.classList.replace('fa-plug', 'fa-spinner');
@@ -166,7 +161,7 @@
      */
     function saveHost(content, isEditMode) {
         const eqLogicData = modalValues(content);
-        const id = content.querySelector('.eqLogicAttr[data-l1key="id"]')?.value ?? '';
+        const id = content.querySelector('.eqLogicAttr[data-l1key="id"]')?.jeeValue() ?? '';
         if (isEditMode && id) {
             eqLogicData.id = id;
         } else {

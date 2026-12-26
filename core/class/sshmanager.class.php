@@ -50,6 +50,8 @@ class sshmanager extends eqLogic {
     const CONFIG_PORT = 'port';
     /** Délai de chaque commande et de chaque échange d'un transfert SFTP, en secondes. */
     const CONFIG_COMMAND_TIMEOUT = 'timeout';
+    /** « Arrêt forcé au timeout » : 1 pour arrêter sur l'hôte une commande qui dépasse son délai. */
+    const CONFIG_STOP_ON_TIMEOUT = 'stop-on-timeout';
 
     const AUTH_METHOD_PASSWORD = 'password';
     const AUTH_METHOD_SSH_KEY = 'ssh-key';
@@ -71,6 +73,7 @@ class sshmanager extends eqLogic {
         'CONFIG_HOST' => self::CONFIG_HOST,
         'CONFIG_PORT' => self::CONFIG_PORT,
         'CONFIG_COMMAND_TIMEOUT' => self::CONFIG_COMMAND_TIMEOUT,
+        'CONFIG_STOP_ON_TIMEOUT' => self::CONFIG_STOP_ON_TIMEOUT,
         'AUTH_METHOD_PASSWORD' => self::AUTH_METHOD_PASSWORD,
         'AUTH_METHOD_SSH_KEY' => self::AUTH_METHOD_SSH_KEY,
     ];
@@ -1118,10 +1121,11 @@ class sshmanager extends eqLogic {
         $errorOutput = $ssh->getStdError();
         $disconnectReason = self::serverDisconnectReason($ssh);
 
-        // Délai dépassé : la commande est arrêtée sur l'hôte par un signal envoyé sur son canal, avant la fermeture de
-        // la connexion (fermer la connexion seule ne l'arrête pas).
+        // Délai dépassé, « Arrêt forcé au timeout » coché : la commande est arrêtée sur l'hôte par un signal envoyé
+        // sur son canal, avant la fermeture de la connexion. Fermer la connexion seule ne l'arrête pas : sans l'option, elle
+        // continue (une mise à jour du système coupée laisserait des paquets à moitié installés).
         $signalSent = false;
-        if ($status === sshmanager_commandStatus::TimedOut && $ssh instanceof sshmanager_sshClient) {
+        if ($status === sshmanager_commandStatus::TimedOut && $ssh instanceof sshmanager_sshClient && $this->getConfiguration(self::CONFIG_STOP_ON_TIMEOUT, '0') == '1') {
             try {
                 $signalSent = $ssh->sendSignal('TERM');
             } catch (\RuntimeException $e) {
@@ -1144,12 +1148,12 @@ class sshmanager extends eqLogic {
             log::add(__CLASS__, 'debug', $this->logPrefix($label) . 'Stderr: ' . self::oneLine($errorOutput));
         }
         if ($status === sshmanager_commandStatus::TimedOut) {
-            log::add(__CLASS__, 'warning', $this->logPrefix($label) . sprintf($signalSent ? 'Timeout of %d s exceeded, TERM signal sent to the command' : 'Timeout of %d s exceeded, command abandoned', $timeout));
+            log::add(__CLASS__, 'warning', $this->logPrefix($label) . sprintf($signalSent ? 'Timeout of %d s exceeded, TERM signal sent to the command' : 'Timeout of %d s exceeded, command left running', $timeout));
         } elseif ($status === sshmanager_commandStatus::ConnectionLost) {
             log::add(__CLASS__, 'warning', $this->logPrefix($label) . 'Connection lost during command' . $disconnectReason);
         }
 
-        return new sshmanager_commandResult($label, $status, $output, $errorOutput, $exitStatus, $duration);
+        return new sshmanager_commandResult($label, $status, $output, $errorOutput, $exitStatus, $duration, $signalSent);
     }
 
     private static function oneLine(string $text): string {
@@ -1230,6 +1234,9 @@ class sshmanager extends eqLogic {
     public function preInsert(): void {
         if ($this->getConfiguration(self::CONFIG_AUTH_METHOD) == '') {
             $this->setConfiguration(self::CONFIG_AUTH_METHOD, self::DEFAULT_AUTH_METHOD);
+        }
+        if ($this->getConfiguration(self::CONFIG_STOP_ON_TIMEOUT) == '') {
+            $this->setConfiguration(self::CONFIG_STOP_ON_TIMEOUT, '0');
         }
     }
 
@@ -1562,6 +1569,7 @@ final readonly class sshmanager_commandResult {
      * @param string $errorOutput sortie d'erreur
      * @param ?int $exitStatus code de retour ; null si la commande ne s'est pas terminée ou si le serveur ne l'a pas transmis
      * @param float $duration durée en secondes
+     * @param bool $stopped délai dépassé et ordre d'arrêt (TERM) envoyé à la commande ; sinon, elle continue sur l'hôte
      */
     public function __construct(
         public string|int $label,
@@ -1569,7 +1577,8 @@ final readonly class sshmanager_commandResult {
         public string $output,
         public string $errorOutput,
         public ?int $exitStatus,
-        public float $duration
+        public float $duration,
+        public bool $stopped = false
     ) {
     }
 
@@ -1760,7 +1769,9 @@ class sshmanagerCmd extends cmd {
         $stderr = self::stderrExcerpt($result);
         switch ($result->status) {
             case sshmanager_commandStatus::TimedOut:
-                return __('La commande SSH a échoué : délai dépassé', __FILE__);
+                return $result->stopped
+                    ? __('Timeout dépassé : la commande SSH a été arrêtée', __FILE__)
+                    : __("Timeout dépassé : la commande SSH continue sur l'équipement distant", __FILE__);
             case sshmanager_commandStatus::ConnectionLost:
                 return __('La commande SSH a échoué : connexion perdue', __FILE__);
             case sshmanager_commandStatus::Rejected:

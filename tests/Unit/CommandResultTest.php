@@ -30,6 +30,7 @@ final class CommandResultTest extends SshManagerTestCase {
         $this->assertSame('avertissement', $result->errorOutput);
         $this->assertSame(0, $result->exitStatus);
         $this->assertSame(1.5, $result->duration);
+        $this->assertFalse($result->stopped);
     }
 
     public function testResultIsReadOnly(): void {
