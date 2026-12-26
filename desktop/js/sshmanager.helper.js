@@ -14,250 +14,236 @@
  * along with Jeedom. If not, see <http://www.gnu.org/licenses/>.
  */
 
+/* global domUtils, jeedom, jeedomUtils, jeeDialog, handleAjaxError */
+
+/*
+ * Aide pour les plugins qui utilisent SSH Manager (Monitoring…) : liste des hôtes (select .sshmanagerHelper[data-helper=list],
+ * remplie par window.buildSelectHost) et boutons Ajouter / Éditer (.sshmanagerHelper[data-helper=add|edit]), qui ouvrent la
+ * fenêtre d'un hôte. Chargé par la page du plugin client : le gestionnaire est nommé, retiré puis reposé, et le Core le
+ * retire au changement de page.
+ */
 (() => {
     'use strict';
 
-    // Flag to prevent multiple event attachments (SPA protection)
-    // This file can be loaded by multiple plugins, so we protect against duplicate listeners
-    if (window.sshManagerHelperInit) return;
-    window.sshManagerHelperInit = true;
+    const AJAX_URL = 'plugins/sshmanager/core/ajax/sshmanager.ajax.php';
+    const MODAL_ID = 'mod_add_sshmanager';
 
-    // Use event delegation to handle clicks on .sshmanagerHelper elements
-    // This works even when the file is loaded before the plugin's DOM exists
-    document.addEventListener('click', function(event) {
+    // Constantes envoyées par PHP (sendVarToJS, dans la fenêtre de l'hôte)
+    const config = () => ({
+        authMethod: window.CONFIG_AUTH_METHOD || 'auth-method',
+        host: window.CONFIG_HOST || 'host',
+        port: window.CONFIG_PORT || 'port',
+        timeout: window.CONFIG_COMMAND_TIMEOUT || 'timeout',
+        username: window.CONFIG_USERNAME || 'username',
+        password: window.CONFIG_PASSWORD || 'password',
+        sshKey: window.CONFIG_SSH_KEY || 'ssh-key',
+        passphrase: window.CONFIG_SSH_PASSPHRASE || 'ssh-passphrase',
+        defaultAuthMethod: window.AUTH_METHOD_PASSWORD || 'password',
+    });
+
+    document.body.unRegisterEvent('click', 'sshmanagerHelperClick').registerEvent('click', function sshmanagerHelperClick(event) {
         const helperElement = event.target.closest('.sshmanagerHelper');
         if (!helperElement) return;
-
         const helper = helperElement.getAttribute('data-helper');
-        
         if (helper === 'add') {
             event.preventDefault();
-            handleAddSSHModal();
+            openSSHModal(null);
         } else if (helper === 'edit') {
             event.preventDefault();
-            handleEditSSHModal();
+            editSelectedHost();
         }
     });
 
-    // Add new SSH equipment modal
-    function handleAddSSHModal() {
-        openSSHModal(null);
-    }
-
-    // Edit existing SSH equipment modal
-    function handleEditSSHModal() {
-        // Récupérer l'ID de l'hôte sélectionné
-        const selectHost = document.querySelector('.sshmanagerHelper[data-helper=list]');
-        if (!selectHost || !selectHost.value) {
-            jeedomUtils.showAlert({
-                title: "SSH Manager",
-                message: "{{Veuillez sélectionner un hôte SSH}}",
-                level: 'warning'
-            });
+    /**
+     * Ouvre la fenêtre d'édition de l'hôte sélectionné dans la liste.
+     */
+    function editSelectedHost() {
+        const hostId = document.querySelector('.sshmanagerHelper[data-helper=list]')?.value;
+        if (!hostId) {
+            jeedomUtils.showAlert({ title: 'SSH Manager', message: '{{Veuillez sélectionner un hôte SSH}}', level: 'warning' });
             return;
         }
 
-        const hostId = selectHost.value;
-
-        // Récupérer les données de l'hôte via AJAX
         domUtils.ajax({
             type: 'POST',
-            url: 'plugins/sshmanager/core/ajax/sshmanager.ajax.php',
-            data: {
-                action: 'getSSHHost',
-                id: hostId
-            },
+            url: AJAX_URL,
+            data: { action: 'getSSHHost', id: hostId },
             dataType: 'json',
-            error: function (error) {
-                jeedomUtils.showAlert({
-                    title: "SSH Manager",
-                    message: "Error :: " + error.message,
-                    level: 'danger'
-                });
+            error: function (request, status, error) {
+                handleAjaxError(request, status, error);
             },
             success: function (data) {
-                if (!data.result) {
-                    jeedomUtils.showAlert({
-                        title: "SSH Manager",
-                        message: "{{Hôte SSH introuvable}}",
-                        level: 'danger'
-                    });
+                if (data.state !== 'ok' || !data.result) {
+                    jeedomUtils.showAlert({ title: 'SSH Manager', message: data.state !== 'ok' ? data.result : '{{Hôte SSH introuvable}}', level: 'danger' });
                     return;
                 }
-
-                const hostData = data.result;
-                openSSHModal(hostData);
+                openSSHModal(data.result);
             }
         });
     }
 
-    // Open SSH modal (add or edit mode)
+    /**
+     * Remplit les champs de la fenêtre avec l'hôte édité.
+     * @param {ParentNode} content - Contenu de la fenêtre
+     * @param {Object} hostData - Hôte (id, name, configuration)
+     */
+    function fillModalFields(content, hostData) {
+        const keys = config();
+        const configuration = hostData.configuration || {};
+        const setValue = (selector, value) => {
+            const input = content.querySelector(selector);
+            if (input) input.value = value ?? '';
+        };
+        setValue('.eqLogicAttr[data-l1key="id"]', hostData.id);
+        setValue('.eqLogicAttr[data-l1key="name"]', hostData.name);
+        const authMethod = configuration[keys.authMethod] || keys.defaultAuthMethod;
+        setValue(`.eqLogicAttr[data-l2key="${keys.authMethod}"]`, authMethod);
+        for (const key of [keys.host, keys.port, keys.timeout, keys.username, keys.password, keys.sshKey, keys.passphrase]) {
+            setValue(`.eqLogicAttr[data-l2key="${key}"]`, configuration[key]);
+        }
+        if (typeof window.handleAuthMethodChange === 'function') {
+            window.handleAuthMethodChange(authMethod, content);
+        }
+    }
+
+    /**
+     * Valeurs saisies dans la fenêtre : nom et configuration de connexion de l'hôte.
+     * @param {ParentNode} content - Contenu de la fenêtre
+     * @returns {{name: string, configuration: Object<string, string>}}
+     */
+    function modalValues(content) {
+        const keys = config();
+        const value = (selector) => content.querySelector(selector)?.value ?? '';
+        const configuration = {};
+        for (const key of [keys.authMethod, keys.host, keys.port, keys.timeout, keys.username, keys.password, keys.sshKey, keys.passphrase]) {
+            configuration[key] = value(`.eqLogicAttr[data-l2key="${key}"]`);
+        }
+        return { name: value('.eqLogicAttr[data-l1key="name"]'), configuration: configuration };
+    }
+
+    /**
+     * Teste la connexion avec les valeurs saisies dans la fenêtre, sans les enregistrer (bouton du titre) : le serveur
+     * ouvre une connexion SSH avec ces valeurs, puis la ferme ; rien n'est enregistré, pas même la clé du serveur.
+     * L'ID de l'hôte édité (vide pour un ajout) permet de vérifier la clé du serveur déjà enregistrée.
+     * @param {HTMLElement} button
+     */
+    function testModalConnection(button) {
+        const content = jeeDialog.get('#' + MODAL_ID, 'content');
+        if (!content || button.classList.contains('disabled')) return;
+        const values = modalValues(content);
+        const id = content.querySelector('.eqLogicAttr[data-l1key="id"]')?.value ?? '';
+        const icon = button.querySelector('i');
+        button.classList.add('disabled');
+        icon?.classList.replace('fa-plug', 'fa-spinner');
+        icon?.classList.add('fa-spin');
+        const done = () => {
+            button.classList.remove('disabled');
+            icon?.classList.remove('fa-spin');
+            icon?.classList.replace('fa-spinner', 'fa-plug');
+        };
+        domUtils.ajax({
+            type: 'POST',
+            url: AJAX_URL,
+            data: { action: 'testHostValues', id: id, name: values.name, configuration: JSON.stringify(values.configuration) },
+            dataType: 'json',
+            global: false,
+            error: function (request) {
+                done();
+                jeedomUtils.showAlert({ title: 'SSH Manager', message: request?.responseJSON?.result || '{{Erreur lors du test de connexion}}', level: 'danger' });
+            },
+            success: function (data) {
+                done();
+                jeedomUtils.showAlert({ title: 'SSH Manager', message: data.result, level: data.state === 'ok' ? 'success' : 'danger' });
+            }
+        });
+    }
+
+    /**
+     * Lit les champs de la fenêtre et enregistre l'hôte. En édition, seuls les champs de la fenêtre sont envoyés :
+     * « Activer » et « Visible » de l'hôte ne changent pas.
+     * @param {ParentNode} content - Contenu de la fenêtre
+     * @param {boolean} isEditMode
+     */
+    function saveHost(content, isEditMode) {
+        const eqLogicData = modalValues(content);
+        const id = content.querySelector('.eqLogicAttr[data-l1key="id"]')?.value ?? '';
+        if (isEditMode && id) {
+            eqLogicData.id = id;
+        } else {
+            // Nouvel hôte : actif, et masqué sur le dashboard (il n'a pas de commande à afficher au départ)
+            eqLogicData.isEnable = 1;
+            eqLogicData.isVisible = 0;
+        }
+
+        jeedom.eqLogic.save({
+            type: 'sshmanager',
+            eqLogics: [eqLogicData],
+            error: function (error) {
+                jeedomUtils.showAlert({ title: 'SSH Manager', message: error.message, level: 'danger', emptyBefore: false });
+            },
+            success: function (data) {
+                const message = isEditMode ? '{{Hôte SSH mis à jour}}' : '{{Hôte SSH créé}}';
+                jeedomUtils.showAlert({ title: 'SSH Manager', message: `${message} : ${data.name}`, level: 'success', emptyBefore: false });
+                // Liste des hôtes rafraîchie, avec l'hôte enregistré sélectionné et signalé à la page s'il a changé
+                buildSelectHost(data.id, true);
+                jeeDialog.get('#' + MODAL_ID)?.destroy();
+            }
+        });
+    }
+
+    /**
+     * Ouvre la fenêtre d'un hôte, en ajout (hostData null) ou en édition.
+     * @param {?Object} hostData - Hôte à éditer
+     */
     function openSSHModal(hostData) {
         const isEditMode = !!hostData;
-        const modalTitle = isEditMode ? '{{SSH Manager - Éditer un hôte}}' : '{{SSH Manager - Ajouter un hôte}}';
-        const confirmButtonLabel = isEditMode ? '{{Enregistrer Hôte}}' : '{{Créer Hôte}}';
-        const cancelButtonLabel = '{{Annuler}}';
-
         jeeDialog.dialog({
-            id: 'mod_add_sshmanager',
-            title: modalTitle,
+            id: MODAL_ID,
+            title: isEditMode ? '{{SSH Manager - Éditer un hôte}}' : '{{SSH Manager - Ajouter un hôte}}',
             width: 750,
             height: 650,
             top: '10vh',
             contentUrl: 'index.php?v=d&plugin=sshmanager&modal=mod.add.sshmanager',
+            // Appelée par jeeDialog une fois le contenu de la fenêtre chargé
             callback: function () {
-                // Update legend text based on mode
-                const modal = jeeDialog.get('#mod_add_sshmanager', 'content');
-                const legend = modal?.querySelector('#sshModalLegend');
+                const content = jeeDialog.get('#' + MODAL_ID, 'content');
+                if (!content) return;
+                const legend = content.querySelector('#sshModalLegend');
                 if (legend) {
-                    const icon = isEditMode ? 'fas fa-pencil-alt' : 'fas fa-plus-circle';
-                    const text = isEditMode ? '{{Édition de l\'équipement SSH Manager}}' : '{{Ajout d\'un nouvel équipement SSH Manager}}';
-                    legend.innerHTML = `<i class="${icon}"></i> ${text}`;
+                    // Bouton de test : même forme que celui de la page de l'équipement, après le titre
+                    legend.innerHTML = (isEditMode
+                        ? `<i class="fas fa-pencil-alt"></i> {{Édition de l'équipement SSH Manager}}`
+                        : `<i class="fas fa-plus-circle"></i> {{Ajout d'un nouvel équipement SSH Manager}}`)
+                        + ` <a class="btn btn-info btn-xs" style="margin-left:8px;vertical-align:middle;" title="{{Tester la connexion : ouvre une connexion SSH avec les valeurs saisies, sans les enregistrer, puis la ferme. La clé du serveur est affichée, mais pas enregistrée}}"><i class="fas fa-plug"></i></a>`;
+                    // Gestionnaire posé sur le bouton : créé à chaque ouverture, il disparaît avec la fenêtre.
+                    const testButton = legend.querySelector('a.btn');
+                    testButton.addEventListener('click', (event) => {
+                        event.preventDefault();
+                        testModalConnection(testButton);
+                    });
+                    jeedomUtils.initTooltips(legend);
                 }
-                
-                // Si mode édition, pré-remplir les champs
                 if (isEditMode) {
-                    // Function to fill modal fields with host data
-                    const fillModalFields = () => {
-                        const modal = jeeDialog.get('#mod_add_sshmanager', 'content');
-                        if (!modal) return false; // Modal not ready yet
-                        
-                        const idInput = modal.querySelector('.eqLogicAttr[data-l1key="id"]');
-                        if (!idInput) return false; // Content not loaded yet
-                        
-                        // Modal is ready, fill all fields
-                        idInput.value = hostData.id || '';
-
-                        const nameInput = modal.querySelector('.eqLogicAttr[data-l1key="name"]');
-                        if (nameInput) nameInput.value = hostData.name || '';
-
-                        const authMethodInput = modal.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_AUTH_METHOD + '"]');
-                        if (authMethodInput) {
-                            authMethodInput.value = hostData.configuration?.['auth-method'] || AUTH_METHOD_PASSWORD;
-                        }
-
-                        const hostInput = modal.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_HOST + '"]');
-                        if (hostInput) hostInput.value = hostData.configuration?.host || '';
-
-                        const portInput = modal.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_PORT + '"]');
-                        if (portInput) portInput.value = hostData.configuration?.port || '';
-
-                        const timeoutInput = modal.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_TIMEOUT + '"]');
-                        if (timeoutInput) timeoutInput.value = hostData.configuration?.timeout || '';
-
-                        const userInput = modal.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_USERNAME + '"]');
-                        if (userInput) userInput.value = hostData.configuration?.username || '';
-
-                        const passwordInput = modal.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_PASSWORD + '"]');
-                        if (passwordInput) passwordInput.value = hostData.configuration?.password || '';
-
-                        const keyInput = modal.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_SSH_KEY + '"]');
-                        if (keyInput) keyInput.value = hostData.configuration?.['ssh-key'] || '';
-
-                        const passphraseInput = modal.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_SSH_PASSPHRASE + '"]');
-                        if (passphraseInput) passphraseInput.value = hostData.configuration?.['ssh-passphrase'] || '';
-                        
-                        // Force authentication fields display update
-                        if (authMethodInput && typeof window.handleAuthMethodChange === 'function') {
-                            const authValue = hostData.configuration?.['auth-method'] || AUTH_METHOD_PASSWORD;
-                            window.handleAuthMethodChange(authValue);
-                        }
-                        
-                        return true; // Success
-                    };
-                    
-                    // Try to fill fields, retry if modal not ready yet
-                    let attempts = 0;
-                    const maxAttempts = 10;
-                    const tryFill = () => {
-                        if (fillModalFields()) {
-                            return; // Success, done
-                        }
-                        attempts++;
-                        if (attempts < maxAttempts) {
-                            setTimeout(tryFill, 50); // Retry after 50ms
-                        }
-                    };
-                    tryFill();
+                    fillModalFields(content, hostData);
                 }
             },
             buttons: {
                 confirm: {
-                    label: confirmButtonLabel,
+                    label: isEditMode ? '{{Enregistrer Hôte}}' : '{{Créer Hôte}}',
                     className: 'success',
                     callback: {
-                        click: function (event) {
-                            let response = jeeDialog.get('#mod_add_sshmanager', 'content');
-
-                            const id = response.querySelector('.eqLogicAttr[data-l1key="id"]')?.value || undefined;
-                            const new_name = response.querySelector('.eqLogicAttr[data-l1key="name"]').value;
-                            const new_auth_method = response.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_AUTH_METHOD + '"]').value;
-                            const new_host = response.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_HOST + '"]').value;
-                            const new_port = response.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_PORT + '"]').value;
-                            const new_timeout = response.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_TIMEOUT + '"]').value;
-                            const new_user = response.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_USERNAME + '"]').value;
-                            const new_password = response.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_PASSWORD + '"]').value;
-                            const new_key = response.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_SSH_KEY + '"]').value;
-                            const new_passphrase = response.querySelector('.eqLogicAttr[data-l2key="' + CONFIG_SSH_PASSPHRASE + '"]').value;
-
-                            const eqLogicData = {
-                                name: new_name,
-                                isEnable: 1,
-                                isVisible: 0,
-                                configuration: {
-                                    'host': new_host,
-                                    'port': new_port,
-                                    'timeout': new_timeout,
-                                    'username': new_user,
-                                    'password': new_password,
-                                    'ssh-key': new_key,
-                                    'ssh-passphrase': new_passphrase,
-                                    'auth-method': new_auth_method
-                                }
-                            };
-
-                            if (id) {
-                                eqLogicData.id = id;
-                            }
-
-                            jeedom.eqLogic.save({
-                                type: 'sshmanager',
-                                eqLogics: [eqLogicData],
-                                error: function (error) {
-                                    jeedomUtils.showAlert({
-                                        title: "SSH Manager - " + (id ? "{{Édition}}" : "{{Ajout}}"),
-                                        message: "Error :: " + error.message,
-                                        level: 'danger',
-                                        emptyBefore: false
-                                    });
-                                },
-                                success: function (data) {
-                                    jeedomUtils.showAlert({
-                                        title: "SSH Manager - " + (id ? "{{Édition}}" : "{{Ajout}}"),
-                                        message: "Success :: {{Equipement " + (id ? "mis à jour" : "créé") + "}} :: " + data.name + " (" + data.configuration['auth-method'] + ")",
-                                        level: 'success',
-                                        emptyBefore: false
-                                    });
-                                    // Rafraîchir la liste ET sélectionner l'hôte
-                                    buildSelectHost(data.id);
-                                    jeeDialog.get('#mod_add_sshmanager').destroy();
-                                }
-                            });
+                        click: function () {
+                            const content = jeeDialog.get('#' + MODAL_ID, 'content');
+                            if (content) saveHost(content, isEditMode);
                         }
                     }
                 },
                 cancel: {
-                    label: cancelButtonLabel,
+                    label: '{{Annuler}}',
                     className: 'warning',
                     callback: {
-                        click: function (event) {
-                            jeedomUtils.showAlert({
-                                title: "SSH Manager - " + (isEditMode ? "{{Édition}}" : "{{Ajout}}"),
-                                message: "{{Action annulée}}",
-                                level: 'warning',
-                                emptyBefore: false
-                            });
-                            jeeDialog.get('#mod_add_sshmanager').destroy();
+                        click: function () {
+                            jeeDialog.get('#' + MODAL_ID)?.destroy();
                         }
                     }
                 }
@@ -266,57 +252,49 @@
     }
 
     /**
-     * Builds and populates a select element with SSH remote hosts
-     * @param {string} [currentValue] - The current value to be selected. If not provided, uses the select's current value
-     * @returns {Promise} AJAX promise
+     * Remplit la liste des hôtes SSH Manager (select .sshmanagerHelper[data-helper=list]).
+     * @param {string|number} [currentValue] - Hôte à sélectionner ; par défaut, celui déjà sélectionné
+     * @param {boolean} [notifyChange] - Signale l'hôte sélectionné par un événement change s'il a changé (après l'ajout
+     *   ou l'édition d'un hôte dans la fenêtre) : la page du plugin client met à jour ses boutons, et Jeedom sait qu'il
+     *   reste à la sauvegarder. Jamais à l'affichage de la page, qui ne doit pas passer pour modifiée.
      */
-    function buildSelectHost(currentValue) {
+    function buildSelectHost(currentValue, notifyChange = false) {
         const selectHost = document.querySelector('.sshmanagerHelper[data-helper=list]');
-        if (selectHost === null) {
-            return;
-        }
+        if (!selectHost) return null;
+        const previousValue = selectHost.value;
         if (currentValue === undefined) {
-            currentValue = selectHost.value;
+            currentValue = previousValue;
         }
 
         selectHost.innerHTML = '';
-        const option = document.createElement('option');
-        option.text = '{{Sélectionner un hôte}}';
-        option.value = '';
-        selectHost.add(option);
+        selectHost.add(new Option('{{Sélectionner un hôte}}', ''));
 
         return domUtils.ajax({
             type: 'POST',
-            url: 'plugins/sshmanager/core/ajax/sshmanager.ajax.php',
-            data: {
-                action: "getRemoteHosts",
-            },
+            url: AJAX_URL,
+            data: { action: 'getRemoteHosts' },
             dataType: 'json',
-            async: true,
             global: false,
             error: function (request, status, error) {
                 handleAjaxError(request, status, error);
             },
             success: function (data) {
-                if (data.state != 'ok') {
-                    jeedomUtils.showAlert({
-                        title: "SSH Manager",
-                        message: data.result,
-                        level: 'danger',
-                        emptyBefore: false
-                    });
+                if (data.state !== 'ok') {
+                    jeedomUtils.showAlert({ title: 'SSH Manager', message: data.result, level: 'danger', emptyBefore: false });
                     return;
-                } else {
-                    for (const id in data.result) {
-                        selectHost.append(new Option(data.result[id], id));
-                    }
-                    selectHost.value = currentValue;
+                }
+                for (const id in data.result) {
+                    selectHost.append(new Option(data.result[id], id));
+                }
+                selectHost.value = currentValue;
+                // Valeur posée par programme : aucun événement sans cela (Jeedom : triggerEvent, qui remonte).
+                if (notifyChange && selectHost.value !== previousValue) {
+                    selectHost.triggerEvent('change');
                 }
             }
         });
     }
 
-    // Expose buildSelectHost globalement pour que d'autres scripts puissent l'appeler
+    // Appelée par les plugins clients (Monitoring…)
     window.buildSelectHost = buildSelectHost;
-
 })();

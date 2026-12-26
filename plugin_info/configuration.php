@@ -15,7 +15,7 @@
 * along with Jeedom. If not, see <http://www.gnu.org/licenses/>.
 */
 
-require_once dirname(__FILE__) . '/../../../core/php/core.inc.php';
+require_once __DIR__ . '/../../../core/php/core.inc.php';
 
 include_file('core', 'authentification', 'php');
 if (!isConnect()) {
@@ -25,15 +25,18 @@ if (!isConnect()) {
 
 $_branchSSHManager = config::byKey('pluginBranch', 'sshmanager', 'N/A');
 
-if (strpos($_branchSSHManager, 'stable') !== false) {
-    $_labelBranchSSHM = '<span class="label label-success text-capitalize">' . $_branchSSHManager . '</span>';
-} elseif (strpos($_branchSSHManager, 'beta') !== false) {
-    $_labelBranchSSHM = '<span class="label label-warning text-capitalize">' . $_branchSSHManager . '</span>';
-} elseif (strpos($_branchSSHManager, 'dev') !== false) {
-    $_labelBranchSSHM = '<span class="label label-danger text-capitalize">' . $_branchSSHManager . '</span>';
-} else {
-    $_labelBranchSSHM = '<span class="label label-info">N/A</span>';
-}
+// Étiquette de la branche installée, par son nom tel quel : couleur selon stable, beta ou dev, bleue pour une autre
+// branche GitHub (installation de développement) ou une branche inconnue (N/A).
+$_branchLabel = function (string $branch): string {
+    $color = match (true) {
+        str_contains($branch, 'stable') => 'success',
+        str_contains($branch, 'beta') => 'warning',
+        str_contains($branch, 'dev') => 'danger',
+        default => 'info',
+    };
+    return '<span class="label label-' . $color . '">' . htmlspecialchars($branch !== '' ? $branch : 'N/A') . '</span>';
+};
+$_labelBranchSSHM = $_branchLabel($_branchSSHManager);
 
 ?>
 
@@ -67,6 +70,26 @@ if (strpos($_branchSSHManager, 'stable') !== false) {
                 </label>
                 <div class="col-lg-1">
                     <input type="checkbox" class="configKey" data-l1key="refreshOnSave" />
+                </div>
+            </div>
+            <div class="form-group">
+                <label class="col-lg-3 control-label">{{Débogage SSH}}
+                    <sup><i class="fas fa-question-circle tooltips" title="{{Écrit dans le log du plugin (niveau debug) le détail des connexions SSH, pour analyser un problème de connexion (journal de la librairie phpseclib)<br/>Simple : type et durée de chaque message SSH, à chaque fermeture de connexion<br/>Complet : contenu des messages SSH, après un échec ; peut contenir des données sensibles (commandes, résultats) et prendre beaucoup de place<br/>À désactiver une fois l'analyse terminée}}"></i></sup>
+                </label>
+                <div class="col-md-1">
+                    <select class="configKey form-control" data-l1key="sshDebug" style="min-width:120px;">
+                        <option value="off">{{Désactivé}}</option>
+                        <option value="simple">{{Simple}}</option>
+                        <option value="complex">{{Complet}}</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-group">
+                <label class="col-lg-3 control-label">{{Vérification stricte des clés}}
+                    <sup><i class="fas fa-question-circle tooltips" title="{{La clé de chaque équipement distant est enregistrée à la première connexion (voir Clés des serveurs, sur la page du plugin)<br/>Case cochée : une clé de serveur différente de celle enregistrée refuse la connexion, avant l'envoi du mot de passe ou de la clé SSH<br/>Case décochée : la nouvelle clé est acceptée et enregistrée, avec un avertissement dans le log<br/>Conseillé : cocher la case}}"></i></sup>
+                </label>
+                <div class="col-lg-1">
+                    <input type="checkbox" class="configKey" data-l1key="strictHostKey" />
                 </div>
             </div>
         </div>

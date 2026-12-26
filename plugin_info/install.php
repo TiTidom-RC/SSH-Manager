@@ -16,9 +16,78 @@
  * along with Jeedom. If not, see <http://www.gnu.org/licenses/>.
  */
 
-require_once dirname(__FILE__) . '/../../../core/php/core.inc.php';
+require_once __DIR__ . '/../../../core/php/core.inc.php';
 
-function sshmanager_install() {
+/**
+ * Valeurs par défaut de la configuration du plugin, écrites seulement si la clé est vide.
+ * Appelée à l'installation et à la mise à jour.
+ */
+function sshmanager_initDefaultConfig(): void {
+    $defaults = [
+        'refreshOnSave'    => '1',
+        'disableUpdateMsg' => '0',
+        'strictHostKey'    => '0',
+        'sshDebug'         => 'off',
+    ];
+    foreach ($defaults as $key => $value) {
+        if (config::byKey($key, 'sshmanager') == '') {
+            config::save($key, $value, 'sshmanager');
+        }
+    }
+}
+
+/**
+ * Ménage dans les répertoires du plugin : fichiers d'anciennes versions.
+ *
+ * Appelée par le Core après chaque installation ou mise à jour du plugin, même désactivé, avant sshmanager_install ou
+ * sshmanager_update. N'utilise pas la classe sshmanager : le Core ne la charge pas quand le plugin est désactivé.
+ */
+function sshmanager_post_plugin_install(): void {
+    $pluginDir = dirname(__DIR__);
+    try {
+        $pathsToRemove = [
+            // Accepte fichiers ET répertoires (rm -rf) — ajouter ici les chemins à supprimer à chaque mise à jour
+            $pluginDir . '/desktop/js/mod.add.sshmanager.js',
+            // Fichiers de développement livrés par la 1.x (exclus de l'archive depuis la 2.0)
+            $pluginDir . '/composer.json',
+            $pluginDir . '/composer.lock',
+            $pluginDir . '/CLAUDE.md',
+            $pluginDir . '/README.md',
+            $pluginDir . '/phpstan.neon.dist',
+            $pluginDir . '/.github',
+            $pluginDir . '/.vscode',
+            $pluginDir . '/docs',
+            $pluginDir . '/tests',
+            $pluginDir . '/.gitattributes',
+            $pluginDir . '/.gitignore',
+        ];
+        $cleanupRemoved = 0;
+        $cleanupErrors = 0;
+        foreach ($pathsToRemove as $path) {
+            if (file_exists($path)) {
+                $output = [];
+                $returnVar = 0;
+                exec('rm -rf ' . escapeshellarg($path) . ' 2>&1', $output, $returnVar);
+                if ($returnVar !== 0) {
+                    $cleanupErrors++;
+                    log::add('sshmanager', 'warning', '[CLEANUP_KO] Cannot remove "' . $path . '" (exit code ' . $returnVar . ', rm: ' . implode(' ', $output) . ')');
+                } else {
+                    $cleanupRemoved++;
+                    log::add('sshmanager', 'info', '[CLEANUP_OK] Path removed: ' . $path);
+                }
+            }
+        }
+        $cleanupSummary = count($pathsToRemove) . ' path(s) checked, ' . $cleanupRemoved . ' removed';
+        if ($cleanupErrors > 0) {
+            $cleanupSummary .= ', ' . $cleanupErrors . ' error(s)';
+        }
+        log::add('sshmanager', 'debug', '[CLEANUP] ' . $cleanupSummary);
+    } catch (Exception $e) {
+        log::add('sshmanager', 'warning', '[CLEANUP_KO] Cleanup failed (error: ' . $e->getMessage() . ')');
+    }
+}
+
+function sshmanager_install(): void {
     // Get Plugin Version from plugin_info/info.json
     $pluginVersion = sshmanager::getPluginVersion();
     config::save('pluginVersion', $pluginVersion, 'sshmanager');
@@ -27,19 +96,13 @@ function sshmanager_install() {
     $pluginBranch = sshmanager::getPluginBranch();
     config::save('pluginBranch', $pluginBranch, 'sshmanager');
 
-    message::removeAll('sshmanager');
-    message::add('sshmanager', 'Installation du plugin SSH Manager :: v' . $pluginVersion, 'install');
+    message::removeAll('sshmanager', 'install');
+    message::add('sshmanager', sprintf(__('Activation du plugin SSH Manager (version %s)', __FILE__), $pluginVersion), '', 'install');
 
-    // Init des valeurs par défaut
-    if (config::byKey('refreshOnSave', 'sshmanager') == '') {
-        config::save('refreshOnSave', '1', 'sshmanager');
-    }
-    if (config::byKey('disableUpdateMsg', 'sshmanager') == '') {
-        config::save('disableUpdateMsg', '0', 'sshmanager');
-    }
+    sshmanager_initDefaultConfig();
 }
 
-function sshmanager_update() {
+function sshmanager_update(): void {
     // Get Plugin Version from plugin_info/info.json
     $pluginVersion = sshmanager::getPluginVersion();
     config::save('pluginVersion', $pluginVersion, 'sshmanager');
@@ -49,62 +112,25 @@ function sshmanager_update() {
     config::save('pluginBranch', $pluginBranch, 'sshmanager');
 
     if (config::byKey('disableUpdateMsg', 'sshmanager', '0') == '0') {
-        message::removeAll('sshmanager');
-        message::add('sshmanager', 'Mise à jour du plugin SSH Manager :: v' . $pluginVersion, 'update');
+        message::removeAll('sshmanager', 'update');
+        message::add('sshmanager', sprintf(__('Mise à jour du plugin SSH Manager (version %s)', __FILE__), $pluginVersion), '', 'update');
     }
 
-    // Init des valeurs par défaut
-    if (config::byKey('refreshOnSave', 'sshmanager') == '') {
-        config::save('refreshOnSave', '1', 'sshmanager');
-    }
-    if (config::byKey('disableUpdateMsg', 'sshmanager') == '') {
-        config::save('disableUpdateMsg', '0', 'sshmanager');
-    }
-
-    /* Ménage dans les répertoires du plugin si besoin */
-    $pluginDir = dirname(__DIR__);
-    try {
-        $pathsToRemove = array(
-            // Accepte fichiers ET répertoires (rm -rf) — ajouter ici les chemins à supprimer à chaque mise à jour
-        );
-        $cleanupRemoved = 0;
-        $cleanupErrors = 0;
-        foreach ($pathsToRemove as $path) {
-            if (file_exists($path)) {
-                $output = array();
-                $returnVar = 0;
-                exec('rm -rf ' . escapeshellarg($path) . ' 2>&1', $output, $returnVar);
-                if ($returnVar !== 0) {
-                    $cleanupErrors++;
-                    log::add('sshmanager', 'warning', '[CLEANUP_KO] Echec suppression "' . $path . '" (Code: ' . $returnVar . ') : ' . implode(' ', $output));
-                } else {
-                    $cleanupRemoved++;
-                    log::add('sshmanager', 'info', '[CLEANUP_OK] Chemin supprimé : ' . $path);
-                }
-            }
-        }
-        $cleanupSummary = count($pathsToRemove) . ' chemin(s) vérifié(s), ' . $cleanupRemoved . ' supprimé(s)';
-        if ($cleanupErrors > 0) {
-            $cleanupSummary .= ', ' . $cleanupErrors . ' erreur(s)';
-        }
-        log::add('sshmanager', 'debug', '[CLEANUP] ' . $cleanupSummary);
-    } catch (Exception $e) {
-        log::add('sshmanager', 'warning', '[CLEANUP_KO] Erreur lors du nettoyage : ' . $e->getMessage());
-    }
+    sshmanager_initDefaultConfig();
 }
 
-function sshmanager_remove() {
+function sshmanager_remove(): void {
     // Close all active SSH and SFTP connections
     try {
-        $count = sshmanager::closeAllConnections();
-        log::add('sshmanager', 'info', "[REMOVE] Closed {$count} active connection(s)");
+        sshmanager::closeAllConnections();
+        log::add('sshmanager', 'info', '[REMOVE] All SSH and SFTP connections closed');
     } catch (Exception $e) {
-        log::add('sshmanager', 'error', '[REMOVE] Error closing connections :: ' . $e->getMessage());
+        log::add('sshmanager', 'error', '[REMOVE] Cannot close connections (error: ' . $e->getMessage() . ')');
     }
     
     // Remove all cron jobs
     foreach (eqLogic::byType('sshmanager', false) as $sshmanager) {
-        $cron = cron::byClassAndFunction('sshmanager', 'cronEqLogic', array('SSHManager_Id' => intval($sshmanager->getId())));
+        $cron = cron::byClassAndFunction('sshmanager', 'cronEqLogic', ['SSHManager_Id' => (int) $sshmanager->getId()]);
         if (is_object($cron)) {
             $cron->remove();
         }

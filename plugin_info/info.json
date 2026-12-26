@@ -1,7 +1,7 @@
 {
 	"id": "sshmanager",
 	"name": "SSH Manager",
-	"pluginVersion": "1.2.8",
+	"pluginVersion": "2.0.0",
 	"description": {
 		"fr_FR": "Plugin permettant d'ajouter (manuellement ou à partir de templates) des commandes SSH à executer (manuellement ou automatiquement) sur des équipements distants, et pouvant également être utilisé par d'autres plugin comme passerelle SSH.",
 		"en_US": "Plugin for adding (manually or from templates) SSH commands to be executed (manually or automatically) on remote devices, and which can also be used by other plugins as an SSH gateway.",
@@ -12,8 +12,9 @@
 	},
 	"utilization": "Ajoutez vos équipements distants (config via mot de passe ou clé SSH), puis vos commandes SSH à executer. Vous pourrez ensuite les executer manuellement ou automatiquement (via un scénario par exemple ou une planification personnalisée).",
 	"licence": "AGPL",
-	"author": "TiTidom & Mips",
-	"require": "4.4",
+	"author": "TiTidom",
+	"require": "4.6.2",
+	"requireOsVersion": "12",
 	"hasDependency": false,
 	"category": "programming",
 	"language": [
@@ -33,7 +34,7 @@
 		"atlas"
 	],
 	"os": {
-		"min": 11
+		"min": 12
 	},
 	"link": {
 		"forum": "https://community.jeedom.com/tag/plugin-sshmanager",

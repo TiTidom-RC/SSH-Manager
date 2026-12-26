@@ -48,10 +48,6 @@ cache/
 .php_cs.cache
 .php-cs-fixer.cache
 
-# Composer
-vendor/
-composer.lock
-
 # PHPUnit
 /phpunit.xml
 /.phpunit.result.cache

@@ -220,7 +220,7 @@
         "name": "Service Status",
         "short_description": "Check service status",
         "description": "Vérifie le statut d'un service (active/inactive). Remplacer #service_name# par le nom du service",
-        "command": "sudo systemctl is-active #service_name#",
+        "command": "systemctl show -p ActiveState --value #service_name#",
         "type": "info",
         "subtype": "string"
     },

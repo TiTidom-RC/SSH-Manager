@@ -48,7 +48,3 @@ sendVarToJS(sshmanager::CONST_TO_JS);
 
     </div>
 </div>
-
-<?php
-include_file('desktop', 'mod.add.sshmanager', 'js', 'sshmanager');
-?>
