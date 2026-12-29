@@ -14,136 +14,84 @@
  * along with Jeedom. If not, see <http://www.gnu.org/licenses/>.
  */
 
-(function() {
+/* global domUtils, jeedomUtils, handleAjaxError */
+
+/*
+ * Fenêtre « Commandes SSH » (modèles de commandes). Ce script est rechargé à chaque ouverture, avec le contenu de la
+ * fenêtre : la liste est remplie et son gestionnaire posé à chaque fois, sur les éléments neufs de la fenêtre.
+ */
+(() => {
     'use strict';
 
-    // Flag to prevent multiple event attachments (SPA protection)
-    if (window.sshManagerCommandsInit) return;
-    window.sshManagerCommandsInit = true;
+    const AJAX_URL = 'plugins/sshmanager/core/ajax/sshmanager.ajax.php';
+    const FIELDS = ['name', 'description', 'ssh-command', 'type', 'subtype'];
+    // Champ du modèle (commands.json) de chaque champ de la fenêtre
+    const TEMPLATE_KEYS = Object.freeze({ 'name': 'name', 'description': 'description', 'ssh-command': 'command', 'type': 'type', 'subtype': 'subtype' });
 
-    // Commands cache (shared between functions)
+    // Modèles chargés à cette ouverture, par clé
     let commands = {};
 
-    // Initialize once DOM is ready
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initCommands);
-    } else {
-        initCommands();
-    }
-
-    function initCommands() {
-        document.addEventListener('loadSelectCommands', () => buildSelectCommands(''));
-        
-        const selectCmd = document.querySelector('.selectCmdTemplate[data-l1key="ssh-select"]');
-        if (selectCmd) {
-            selectCmd.addEventListener("change", handleCommandChange);
-        }
-        
-        triggerLoadSelectCommands();
-    }
-
-    function handleCommandChange(event) {
-        const tr = event.target.closest("#mod_commands");
-        const value = event.target.value;
-        
-        if (value == "") {
-            tr.querySelector('.cmdAttr[data-l1key="name"]').value = "";
-            tr.querySelector('.cmdAttr[data-l1key="description"]').value = "";
-            tr.querySelector('.cmdAttr[data-l1key="ssh-command"]').value = "";
-            tr.querySelector('.cmdAttr[data-l1key="type"]').value = "";
-            tr.querySelector('.cmdAttr[data-l1key="subtype"]').value = "";
-        } else {
-            tr.querySelector('.cmdAttr[data-l1key="name"]').value = commands[value]["name"];
-            tr.querySelector('.cmdAttr[data-l1key="description"]').value = commands[value]["description"];
-            tr.querySelector('.cmdAttr[data-l1key="ssh-command"]').value = commands[value]["command"];
-            tr.querySelector('.cmdAttr[data-l1key="type"]').value = commands[value]["type"];
-            tr.querySelector('.cmdAttr[data-l1key="subtype"]').value = commands[value]["subtype"];
-        }
-    }
-
-    function triggerLoadSelectCommands() {
-        document.dispatchEvent(new Event('loadSelectCommands'));
-    }
-
     /**
-     * Builds and populates a select element with SSH commands.
-     *
-     * @param {string} [currentValue] - The current value to be selected in the dropdown. If not provided, the current value of the select element will be used.
-     * @returns {void}
-     *
-     * @description
-     * This function fetches SSH command templates via an AJAX request and populates a select element with these commands.
-     * If the `currentValue` parameter is not provided, the function will use the current value of the select element.
-     * The function handles errors by displaying an alert message.
-     *
-     * @example
-     * buildSelectCommands(); // Populates the select element with SSH commands and retains the current selection.
-     *
-     * @example
-     * buildSelectCommands('someCommandKey'); // Populates the select element with SSH commands and sets 'someCommandKey' as the selected value.
-     *
-     * @async
-     * @function buildSelectCommands
+     * Remplit la liste des modèles de commandes, triés par libellé.
+     * @param {string} [currentValue] - Modèle à sélectionner ; par défaut, celui déjà sélectionné
+     * @returns {?Promise} requête AJAX, ou null si la liste n'est pas affichée
      */
     function buildSelectCommands(currentValue) {
-        const selectCmd = document.querySelector('.selectCmdTemplate[data-l1key=ssh-select]');
-        if (selectCmd === null) {
-            return;
-        }
+        const selectCmd = document.querySelector('.selectCmdTemplate[data-l1key="ssh-select"]');
+        if (!selectCmd) return null;
         if (currentValue === undefined) {
             currentValue = selectCmd.value;
         }
 
         selectCmd.innerHTML = '';
-        const option = document.createElement('option');
-        option.text = '{{Sélectionner une commande}}';
-        option.value = '';
-        option.selected = true;
-        selectCmd.add(option);
+        selectCmd.add(new Option('{{Sélectionner une commande}}', '', true, true));
 
         return domUtils.ajax({
             type: 'POST',
-            url: 'plugins/sshmanager/core/ajax/sshmanager.ajax.php',
-            data: {
-                action: "getTemplateCommands",
-            },
+            url: AJAX_URL,
+            data: { action: 'getTemplateCommands' },
             dataType: 'json',
-            async: true,
             global: false,
             error: function (request, status, error) {
                 handleAjaxError(request, status, error);
             },
             success: function (data) {
-                if (data.state != 'ok') {
-                    jeedomUtils.showAlert({
-                        title: "SSH Manager - Build Select Commands",
-                        message: data.result,
-                        level: 'danger',
-                        emptyBefore: false
-                    });
+                if (data.state !== 'ok') {
+                    jeedomUtils.showAlert({ title: 'SSH Manager', message: data.result, level: 'danger', emptyBefore: false });
                     return;
-                } else {
-                    commands = {};
-                    
-                    // Convert to array and sort by short_description
-                    const sortedEntries = Object.entries(data.result).sort((a, b) => {
-                        const descA = a[1]['short_description'].toLowerCase();
-                        const descB = b[1]['short_description'].toLowerCase();
-                        return descA.localeCompare(descB);
-                    });
-                    
-                    // Add sorted options to select
-                    for (const [key, value] of sortedEntries) {
-                        commands[key] = value;
-                        selectCmd.append(new Option(value['short_description'], key));
-                    }
-                    selectCmd.value = currentValue;
                 }
+                commands = {};
+                const sortedEntries = Object.entries(data.result).sort((a, b) =>
+                    String(a[1].short_description).toLowerCase().localeCompare(String(b[1].short_description).toLowerCase())
+                );
+                for (const [key, value] of sortedEntries) {
+                    commands[key] = value;
+                    selectCmd.append(new Option(value.short_description, key));
+                }
+                selectCmd.value = currentValue;
             }
         });
     }
 
-    // Expose buildSelectCommands globalement pour que d'autres scripts puissent l'appeler
-    window.buildSelectCommands = buildSelectCommands;
+    /**
+     * Recopie dans les champs de la fenêtre le modèle choisi, ou les vide.
+     * @param {Event} event - Changement de la liste des modèles
+     */
+    function handleCommandChange(event) {
+        const container = event.target.closest('#mod_commands');
+        if (!container) return;
+        const command = commands[event.target.value];
+        for (const field of FIELDS) {
+            const input = container.querySelector(`.cmdAttr[data-l1key="${field}"]`);
+            if (input) {
+                input.value = command ? (command[TEMPLATE_KEYS[field]] ?? '') : '';
+            }
+        }
+    }
 
+    const selectCmd = document.querySelector('.selectCmdTemplate[data-l1key="ssh-select"]');
+    if (selectCmd) {
+        selectCmd.addEventListener('change', handleCommandChange);
+        buildSelectCommands('');
+    }
 })();

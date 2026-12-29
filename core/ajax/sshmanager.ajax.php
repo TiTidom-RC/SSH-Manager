@@ -16,8 +16,29 @@
  * along with Jeedom. If not, see <http://www.gnu.org/licenses/>.
  */
 
+/**
+ * Bouton « Tester la connexion » (page de l'équipement et fenêtre « Ajouter / Éditer un hôte ») : message de réussite,
+ * ou exception au message traduit, avec le détail de SSH Manager entre parenthèses (échec déjà journalisé là où il a
+ * été levé).
+ */
+function sshmanagerTestConnection(sshmanager $host): string {
+    try {
+        $hostKey = $host->testConnection();
+    } catch (sshmanager_exception $e) {
+        $reason = match (true) {
+            $e instanceof sshmanager_configurationException => __('Configuration incomplète ou invalide (%s)', __FILE__),
+            $e instanceof sshmanager_hostKeyException => __('Connexion refusée : clé du serveur SSH refusée (%s)', __FILE__),
+            $e instanceof sshmanager_connectionException => __('Connexion impossible (%s)', __FILE__),
+            $e instanceof sshmanager_authenticationException => __('Authentification refusée (%s)', __FILE__),
+            default => __('Test de connexion impossible (%s)', __FILE__),
+        };
+        throw new Exception(sprintf($reason, $e->getMessage()), 0, $e);
+    }
+    return sprintf(__('Connexion et authentification réussies (clé du serveur : %s %s)', __FILE__), $hostKey['type'], $hostKey['fingerprint']);
+}
+
 try {
-    require_once dirname(__FILE__) . '/../../../../core/php/core.inc.php';
+    require_once __DIR__ . '/../../../../core/php/core.inc.php';
     include_file('core', 'authentification', 'php');
 
     if (!isConnect('admin')) {
@@ -28,10 +49,10 @@ try {
      En V3 : indiquer l'argument 'true' pour contrôler le token d'accès Jeedom
      En V4 : autoriser l'exécution d'une méthode 'action' en GET en indiquant le(s) nom(s) de(s) action(s) dans un tableau en argument
     */
-    ajax::init(array());
+    ajax::init([]);
 
     if (init('action') == 'getRemoteHosts') {
-        $remoteHosts = array();
+        $remoteHosts = [];
         if (class_exists('sshmanager')) {
             $remoteHosts = sshmanager::getRemoteHosts();
         } 
@@ -39,25 +60,66 @@ try {
     }
 
     if (init('action') == 'getSSHHost') {
-        $id = init('id');
-        if (!$id) {
-            throw new Exception(__('ID manquant', __FILE__));
-        }
-        $eqLogic = eqLogic::byId($id);
-        if (!is_object($eqLogic) || $eqLogic->getEqType_name() != 'sshmanager') {
+        $eqLogic = eqLogic::byId(init('id'));
+        if (!($eqLogic instanceof sshmanager)) {
             throw new Exception(__('Equipement SSH introuvable', __FILE__));
         }
         // Convert to array for JavaScript consumption
-        $result = array(
+        $result = [
             'id' => $eqLogic->getId(),
             'name' => $eqLogic->getName(),
             'configuration' => $eqLogic->getConfiguration()
-        );
+        ];
         ajax::success($result);
     }
 
+    // Fenêtre « Clés des serveurs » : oubli de la clé d'un équipement, ou de tous.
+    if (init('action') == 'forgetHostKey') {
+        $eqLogic = eqLogic::byId(init('id'));
+        if (!($eqLogic instanceof sshmanager)) {
+            throw new Exception(__('Equipement SSH introuvable', __FILE__));
+        }
+        $eqLogic->forgetHostKey();
+        ajax::success();
+    }
+
+    // Tester la connexion, page de l'équipement : configuration enregistrée.
+    if (init('action') == 'testConnection') {
+        $eqLogic = eqLogic::byId(init('id'));
+        if (!($eqLogic instanceof sshmanager)) {
+            throw new Exception(__('Equipement SSH introuvable', __FILE__));
+        }
+        ajax::success(sshmanagerTestConnection($eqLogic));
+    }
+
+    // Tester la connexion, fenêtre « Ajouter / Éditer un hôte » : valeurs saisies, non enregistrées.
+    if (init('action') == 'testHostValues') {
+        $configuration = json_decode(init('configuration'), true);
+        if (!is_array($configuration)) {
+            throw new Exception(__('Valeurs de l\'hôte illisibles', __FILE__));
+        }
+        // Hôte édité : sa clé de serveur enregistrée est vérifiée ; ID vide pour un ajout.
+        $editedHost = null;
+        if (init('id') != '') {
+            $editedHost = eqLogic::byId(init('id'));
+            if (!($editedHost instanceof sshmanager)) {
+                throw new Exception(__('Equipement SSH introuvable', __FILE__));
+            }
+        }
+        ajax::success(sshmanagerTestConnection(sshmanager::draftHost((string) init('name'), $configuration, $editedHost)));
+    }
+
+    if (init('action') == 'forgetAllHostKeys') {
+        ajax::success(sshmanager::forgetAllHostKeys());
+    }
+
     if (init('action') == 'getTemplateCommands') {
-        $commands = sshmanager::getTemplateCommands();
+        try {
+            $commands = sshmanager::getTemplateCommands();
+        } catch (RuntimeException $e) {
+            // Déjà journalisée ; message traduit pour la page, avec le message de SSH Manager en détail.
+            throw new Exception(sprintf(__('Fichier des modèles de commandes introuvable ou invalide (%s)', __FILE__), $e->getMessage()), 0, $e);
+        }
         ajax::success($commands);
     }
 
@@ -69,20 +131,20 @@ try {
             throw new Exception(__('Equipement SSH introuvable', __FILE__));
         }
         $usage = $eqLogic->getHostUsage();
-        $button = function ($href, $class, $label) {
-            return '<a href="' . $href . '" class="btn btn-xs ' . $class . '">' . $label . '</a>';
-        };
-        $groups = array();
+        // Nom affiché en texte : le Core enregistre sans les nettoyer ceux des vues, designs et interactions.
+        // $isHtml : libellé déjà mis en forme par le Core (équipement, avec la couleur et l'icône de sa pièce).
+        $button = fn(string $href, string $class, string $label, bool $isHtml = false): string => '<a href="' . $href . '" class="btn btn-xs ' . $class . '">' . ($isHtml ? $label : htmlspecialchars($label)) . '</a>';
+        $groups = [];
 
         foreach ($usage['eqLogic'] as $usedBy) {
             $line = '';
             try {
                 $plugin = plugin::byId($usedBy->getEqType_name());
                 $line = '<a class="btn btn-xs btn-info"><img class="img-responsive" style="width:15px;display:inline-block;" src="' . $plugin->getPathImgIcon() . '" /> ' . $plugin->getName() . ' </a> - ';
-            } catch (Exception $e) {
+            } catch (Exception) {
                 // Plugin introuvable (désinstallé) : l'équipement est affiché sans son icône.
             }
-            $groups[__('Equipement(s)', __FILE__)][] = $line . $button($usedBy->getLinkToConfiguration(), $usedBy->getIsEnable() == 1 ? 'btn-info' : 'btn-secondary', $usedBy->getHumanName(true));
+            $groups[__('Equipement(s)', __FILE__)][] = $line . $button($usedBy->getLinkToConfiguration(), $usedBy->getIsEnable() == 1 ? 'btn-info' : 'btn-secondary', $usedBy->getHumanName(true), true);
         }
         foreach ($usage['cmd'] as $usedBy) {
             $cmdEqLogic = $usedBy->getEqLogic();
@@ -107,11 +169,11 @@ try {
             $groups[__('Design(s) 3D', __FILE__)][] = $button('index.php?v=d&p=plan3d&plan3d_id=' . $usedBy->getId(), 'btn-primary', $usedBy->getName());
         }
 
-        $counts = array();
+        $counts = [];
         foreach ($usage as $type => $objects) {
             $counts[] = $type . ' ' . count($objects);
         }
-        log::add('sshmanager', 'debug', '[' . $eqLogic->getName() . '][UsedBy] Références trouvées : ' . implode(', ', $counts));
+        log::add('sshmanager', 'debug', '[' . $eqLogic->getName() . '][UsedBy] References found: ' . implode(', ', $counts));
 
         $return = '';
         foreach ($groups as $label => $lines) {
@@ -120,7 +182,7 @@ try {
         ajax::success($return !== '' ? $return : '<i>' . __('Aucune', __FILE__) . '</i>');
     }
 
-    throw new Exception(__('Aucune méthode correspondante à : ', __FILE__) . init('action'));
+    throw new Exception(sprintf(__('Aucune méthode correspondante à : %s', __FILE__), init('action')));
     /*     * *********Catch exception*************** */
 } catch (Exception $e) {
     ajax::error(displayException($e), $e->getCode());
