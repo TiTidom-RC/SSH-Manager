@@ -13,7 +13,7 @@
 
 ## Workflow Git
 
-- **Commits** : faits exclusivement par l'utilisateur via GitHub Desktop. Ne jamais commiter, pousser ni ouvrir de PR soi-même. En fin de tâche, lister les fichiers modifiés. Quand c'est utile pour garder des commits propres et séparés (par exemple avant d'enchaîner sur une autre tâche), signaler que c'est le bon moment pour committer, en précisant le périmètre du commit.
+- **Commits** : faits exclusivement par l'utilisateur via GitHub Desktop. Ne jamais commiter, pousser ni fusionner soi-même. Une PR se crée (`gh pr create`) seulement à la demande de l'utilisateur, qui la relit et la fusionne : titre `vX.Y.Z` pour un plugin, description courte en français, sans mention d'IA ni donnée privée (nom de machine, adresse). En fin de tâche, lister les fichiers modifiés. Quand c'est utile pour garder des commits propres et séparés (par exemple avant d'enchaîner sur une autre tâche), signaler que c'est le bon moment pour committer, en précisant le périmètre du commit.
 
 ## Langue des messages
 
@@ -32,6 +32,7 @@ Une même erreur a donc deux textes, un par lecteur : dans l'interface, « La co
 
 - **Une phrase entière par message**, les variables insérées par `sprintf` ; jamais de morceaux de phrase collés dans un texte traduit (sa clé de traduction doit rester une phrase entière).
 - **Repères jamais traduits** dans chaque ligne de journal : `[hôte][libellé]` (`logPrefix()`), étiquette entre crochets (`[VERSION]`, `[CLEANUP]`, `[RefreshAllInfo]`…).
+- **Secrets** : `sshmanager::maskSecrets()` masque ce qui est écrit dans le log (commande, résultat, erreur, message d'exception), avant le remplacement des retours à la ligne ; la commande envoyée, le résultat rendu et l'exception gardent leur contenu. Exception voulue : le journal de phpseclib (« Débogage SSH »). Règle commune à plusieurs plugins, avec ses cas (`tests/Fixtures/mask_secrets_common.json`) : une évolution se fait partout (`../Documentation/_docs/secret-masking-plan.md`).
 - **Une exception n'est journalisée qu'une fois**, là où elle est levée (`loggedException()`, qui journalise aussi la classe de l'exception d'origine en debug : `Original exception: …`) ; qui l'attrape ne la réécrit pas.
 - **Niveaux** : `error` pour une panne (connexion, authentification ; elle déclenche les alertes Jeedom), `warning` pour une demande à revoir (configuration incomplète, hôte introuvable, commande rejetée) ou un échec qui ne concerne qu'une commande (délai dépassé, connexion perdue, code de retour non nul), `info` pour un événement utile, `debug` pour le détail.
 - Les fichiers `core/i18n/*.json` sont générés par GitHub Actions (`translations.yml`) à partir des `{{…}}` et des `__()` : ne jamais les éditer.

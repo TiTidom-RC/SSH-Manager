@@ -202,7 +202,7 @@ class sshmanager extends eqLogic {
             try {
                 $sources[] = $searched->getUsedBy();
             } catch (\Throwable $e) {
-                log::add(__CLASS__, 'warning', $this->logPrefix('UsedBy') . 'Search failed for ' . $searched->getHumanName() . ' (error: ' . $e->getMessage() . ')');
+                log::add(__CLASS__, 'warning', $this->logPrefix('UsedBy') . 'Search failed for ' . $searched->getHumanName() . ' (error: ' . self::maskSecrets($e->getMessage()) . ')');
             }
         }
         foreach ($sources as $usedBy) {
@@ -383,7 +383,7 @@ class sshmanager extends eqLogic {
         array $results = [],
         ?Throwable $previous = null
     ): sshmanager_exception {
-        log::add(__CLASS__, $level, $this->logPrefix($label) . $message);
+        log::add(__CLASS__, $level, $this->logPrefix($label) . self::maskSecrets($message));
         if ($previous !== null) {
             log::add(__CLASS__, 'debug', $this->logPrefix($label) . 'Original exception: ' . $previous::class);
         }
@@ -1092,7 +1092,7 @@ class sshmanager extends eqLogic {
      * @throws sshmanager_connectionException erreur de protocole : connexion dans un état inconnu
      */
     private function internalExecuteCmd(SSH2 $ssh, string|int $label, string $command, string $loggedCommand, int $timeout, array $results): sshmanager_commandResult {
-        log::add(__CLASS__, 'debug', $this->logPrefix($label) . 'Command: ' . self::oneLine($loggedCommand));
+        log::add(__CLASS__, 'debug', $this->logPrefix($label) . 'Command: ' . self::oneLine(self::maskSecrets($loggedCommand)));
 
         $status = sshmanager_commandStatus::Completed;
         $exitStatus = null;
@@ -1143,9 +1143,9 @@ class sshmanager extends eqLogic {
 
         // Code de retour et sortie seulement s'ils existent (délai dépassé, connexion perdue : pas de code de retour).
         $summary = $status->value . ($exitStatus === null ? '' : ', exit ' . $exitStatus) . ', ' . number_format($duration, 3, '.', '') . ' s';
-        log::add(__CLASS__, 'debug', $this->logPrefix($label) . 'Result (' . $summary . ')' . ($output === '' ? '' : ': ' . self::oneLine($output)));
+        log::add(__CLASS__, 'debug', $this->logPrefix($label) . 'Result (' . $summary . ')' . ($output === '' ? '' : ': ' . self::oneLine(self::maskSecrets($output))));
         if ($errorOutput !== '') {
-            log::add(__CLASS__, 'debug', $this->logPrefix($label) . 'Stderr: ' . self::oneLine($errorOutput));
+            log::add(__CLASS__, 'debug', $this->logPrefix($label) . 'Stderr: ' . self::oneLine(self::maskSecrets($errorOutput)));
         }
         if ($status === sshmanager_commandStatus::TimedOut) {
             log::add(__CLASS__, 'warning', $this->logPrefix($label) . sprintf($signalSent ? 'Timeout of %d s exceeded, TERM signal sent to the command' : 'Timeout of %d s exceeded, command left running', $timeout));
@@ -1158,6 +1158,50 @@ class sshmanager extends eqLogic {
 
     private static function oneLine(string $text): string {
         return str_replace(["\r\n", "\r", "\n"], '\n', $text);
+    }
+
+    /**
+     * Masque les secrets d'un texte écrit dans le log (commande, résultat, erreur) : identifiants d'une URL, jeton « Bearer », valeur d'une clé
+     * sensible (clé API, token, mot de passe), selon la forme dans laquelle elle est écrite. Pour le log seulement : la commande envoyée et le
+     * résultat rendu ne sont jamais modifiés. À appliquer avant oneLine(), qui collerait « \n » au nom qui suit.
+     */
+    public static function maskSecrets(string $_text): string {
+        static $patterns = null;
+        if ($patterns === null) {
+            // Noms secrets, seuls ou en fin de nom composé : password, mqtt_password, accessToken, mqttPass…
+            $names = '\w*(?:(?:api|private|secret|access)[_-]?key|token|secret|password|passwd|passphrase|pwd|code_?verifier)|(?:\w*(?:_|(?-i:[a-z](?=P))))?pass';
+            $name = '\b(?:' . $names . ')';
+            // Les plus courants, noms entiers : pour les écritures avec espaces (« password : abc »), où rien ne distingue un mot de passe d'une phrase
+            $commonName = '(?<!\[)\b(?:(?:access_?|refresh_?|mcp_?)?token|api[_-]?key|client_?secret|code_?verifier|password|passwd|passphrase|pass|pwd)';
+            $notSecret = '(?!(?:null|true|false|none)(?:[\s&,;)\]}"\'\\\\]|$))';
+            // Valeur sans guillemets, jusqu'à un séparateur ou un guillemet échappé ou non ; une suite de \ est lue d'un bloc (temps linéaire)
+            $value = '(?:[^\s&,}\\\\"\']|\\\\+(?![\\\\"\']))++';
+            // Début d'une URL, ancré en début de mot : sans cela, temps quadratique sur un long texte à points
+            $scheme = '(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:(?:\\\\?/){2}';
+            $patterns = [
+                // Identifiants dans une URL, y compris échappée en JSON : l'URL reste lisible (avant la règle des noms, « token:… » pouvant être un identifiant)
+                '~(' . $scheme . ')[^\s/?#"\'@:\\\\]+:[^\s/?#"\']*@~i',
+                '~(' . $scheme . ')[^\s/?#"\':\\\\]+@~i',
+                '/(\bbearer\s+)' . $value . '/i',
+                // Argument d'une ligne de commande
+                '/(--apikey\s+\\\\*["\']?)' . $value . '/',
+                // Un nom secret et sa valeur, selon la forme écrite. Chaîne : "password":"abc", {'password': 'abc'}, ou \"password\":\"abc\" dans un JSON
+                // contenu dans un autre. \2 : échappement du guillemet ouvrant ; un \ ou un guillemet de la valeur s'écrit alors \2\2\ suivi de ce
+                // caractère. Lue jusqu'au guillemet fermant, ou jusqu'à la fin d'un texte coupé
+                '/(' . $name . '#?\\\\*["\']?\s*[:=]\s*(\\\\*)(["\']))(?=\S)(?:\2\2\\\\[\\\\"\']|(?!\2\3).)++/is',
+                // Nombre : "token":123, remplacé par une chaîne ; ni 0 ni 1 (oui ou non), ni une quantité ("maxToken":4096)
+                '/(\b(?!(?:max|min|nb)(?-i:[_A-Z]))(?:' . $names . ')#?(\\\\*["\'])\s*:\s*)' . $notSecret . '(?![01](?![\w.+-]))[\w.+-]+/i',
+                // Valeur collée, sans guillemets : pwd=abc, token: abc
+                '/(' . $name . '(?:=|:\s+))' . $notSecret . $value . '/i',
+                // Autres écritures sans guillemets : password:abc, password : abc, password = abc ; ni « a::token::b », ni « == », ni du code ($x)
+                '/(' . $commonName . '(?:\s*:(?!:)\s*|\s*=(?![=>])\s*))(?!\$)' . $notSecret . $value . '/i',
+            ];
+        }
+        return preg_replace(
+            $patterns,
+            ['$1uSeR:sEcReT@', '$1uSeR@', '$1sEcReT', '$1sEcReT', '$1sEcReT', '$1$2sEcReT$2', '$1sEcReT', '$1sEcReT'],
+            $_text
+        ) ?? '[content masked: filtering failed]';
     }
 
     /**
@@ -1403,7 +1447,7 @@ class sshmanager extends eqLogic {
             } catch (sshmanager_exception) {
                 // Déjà journalisée là où elle a été levée.
             } catch (\Throwable $exc) {
-                log::add(__CLASS__, 'error', $cmd->getHumanName() . ' Scheduled run failed (error: ' . $exc->getMessage() . ')');
+                log::add(__CLASS__, 'error', $cmd->getHumanName() . ' Scheduled run failed (error: ' . sshmanager::maskSecrets($exc->getMessage()) . ')');
                 log::add(__CLASS__, 'debug', $cmd->getHumanName() . ' Original exception: ' . $exc::class);
             }
         }
@@ -1421,7 +1465,7 @@ class sshmanager extends eqLogic {
             } catch (sshmanager_exception) {
                 // Déjà journalisée là où elle a été levée.
             } catch (\Throwable $exc) {
-                log::add(__CLASS__, 'error', '[' . $eqLogic->getName() . '] Auto-refresh failed (error: ' . $exc->getMessage() . ')');
+                log::add(__CLASS__, 'error', '[' . $eqLogic->getName() . '] Auto-refresh failed (error: ' . sshmanager::maskSecrets($exc->getMessage()) . ')');
                 log::add(__CLASS__, 'debug', '[' . $eqLogic->getName() . '] Original exception: ' . $exc::class);
             }
         }
