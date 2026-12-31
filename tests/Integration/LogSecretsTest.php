@@ -33,6 +33,20 @@ final class LogSecretsTest extends SshManagerTestCase {
         $this->assertNotInLogs(SshTestEnv::get('SSH_TEST_PASSWORD_PASS'));
     }
 
+    /** Mots de passe écrits dans une commande, son résultat et sa sortie d'erreur : masqués dans le log, jamais dans ce qui est envoyé et rendu */
+    public function testSecretsOfACommandAreMaskedInTheLogOnly(): void {
+        $host = HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_PASS'), SshTestEnv::get('SSH_TEST_PASSWORD_PASS'));
+
+        $results = \sshmanager::executeCmds($host->getId(), ['commande' => "printf 'a\\npass=%s\\n' zq1; printf 'b\\npass=%s\\n' zq2 >&2; echo --password=zq3 http://moi:zq4@nas.local"]);
+
+        $this->assertSame("a\npass=zq1\n--password=zq3 http://moi:zq4@nas.local", $results['commande']->output);
+        $this->assertSame("b\npass=zq2", trim($results['commande']->errorOutput));
+        foreach (['pass=zq1', 'pass=zq2', 'zq3', 'zq4'] as $secret) {
+            $this->assertNotInLogs($secret);
+        }
+        $this->assertCount(1, $this->logMessagesContaining('): a\npass=sEcReT\n--password=sEcReT http://uSeR:sEcReT@nas.local', 'sshmanager', 'debug'));
+    }
+
     public function testWrongPasswordIsNeitherLoggedNorInTheException(): void {
         $secret = 'secret-faux-a-ne-pas-journaliser';
         $host = HostFactory::passwordHost(SshTestEnv::get('SSH_TEST_USER_PASS'), $secret);
